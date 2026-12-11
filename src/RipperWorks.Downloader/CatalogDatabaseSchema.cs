@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("RipperWorks.App")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("RipperWorks")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("RipperWorks.Tests")]
 
 namespace RipperWorks.Downloader;

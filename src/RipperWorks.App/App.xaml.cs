@@ -10,12 +10,18 @@ public partial class App : Application
 {
     private readonly StartupExceptionLogger _exceptionLogger;
     private readonly ApplicationRuntime _runtime;
+    private readonly bool _startRuntimeOnStartup;
     private static readonly TimeSpan ShellShutdownTimeout =
         TimeSpan.FromSeconds(8);
 
     public App()
+        : this(new RipperWorksPaths(dataRoot: null, createDirectories: false), startRuntimeOnStartup: true)
     {
-        var paths = new RipperWorksPaths();
+    }
+
+    internal App(RipperWorksPaths paths, bool startRuntimeOnStartup)
+    {
+        _startRuntimeOnStartup = startRuntimeOnStartup;
         _exceptionLogger = new StartupExceptionLogger(paths);
         _runtime = ApplicationComposition.Build(paths, _exceptionLogger);
         _runtime.ActivationRequested += Runtime_OnActivationRequested;
@@ -24,14 +30,29 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
     }
 
+    internal ApplicationRuntimeState RuntimeState => _runtime.State;
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (!_startRuntimeOnStartup)
+            return;
         var argument = e.Args.FirstOrDefault(value =>
-            value.StartsWith("nxm://", StringComparison.OrdinalIgnoreCase));
-        if (!await _runtime.StartAsync(argument))
+            value.StartsWith("nxm://", StringComparison.OrdinalIgnoreCase) ||
+            value.StartsWith("ripperworks:", StringComparison.OrdinalIgnoreCase));
+        try
         {
-            Shutdown();
+            if (!await _runtime.StartAsync(argument))
+            {
+                Shutdown();
+                return;
+            }
+        }
+        catch (InstanceActivationRejectedException)
+        {
+            ShowActivationMessage(argument?.StartsWith("ripperworks:", StringComparison.OrdinalIgnoreCase) == true
+                ? "NexusOAuthDeliveryFailed" : "NxmActivationDeliveryFailed");
+            Shutdown(1);
             return;
         }
         var window = new MainWindow
@@ -41,7 +62,7 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
         if (argument is not null)
-            await _runtime.HandleExternalArgumentAsync(argument);
+            await RouteActivationAsync(new InstanceMessage(argument, false));
     }
 
     private void Runtime_OnActivationRequested(
@@ -60,11 +81,35 @@ public partial class App : Application
                 window.Topmost = false;
                 window.Focus();
             }
-            if (!message.IsActivationOnly)
-                await _runtime.HandleExternalArgumentAsync(message.Argument);
+            await RouteActivationAsync(message);
         });
         _ = ObserveActivationAsync(operation.Task.Unwrap());
     }
+
+    private async Task RouteActivationAsync(InstanceMessage message)
+    {
+        if (message.Kind == InstanceActivationKind.NexusDownload)
+        {
+            await _runtime.HandleExternalArgumentAsync(message.Argument);
+        }
+        else if (message.Kind == InstanceActivationKind.NexusOAuth)
+        {
+            try
+            {
+                var result = await _runtime.HandleOAuthCallbackAsync(message.Argument);
+                if (result is NexusSignInIssue.NoActiveAttempt or NexusSignInIssue.InvalidCallback or
+                    NexusSignInIssue.StateMismatch or NexusSignInIssue.AttemptExpired)
+                    ShowActivationMessage("NexusOAuthCallbackRejected");
+            }
+            catch (Exception)
+            {
+                ShowActivationMessage("NexusOAuthCallbackRejected");
+            }
+        }
+    }
+
+    private void ShowActivationMessage(string key) =>
+        MessageBox.Show(_runtime.ActivationMessage(key), "RipperWorks", MessageBoxButton.OK, MessageBoxImage.Information);
 
     protected override void OnExit(ExitEventArgs e)
     {

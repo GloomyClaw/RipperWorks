@@ -123,6 +123,28 @@ public sealed class NexusUpdateStatusConverter : IMultiValueConverter
 
 }
 
+public sealed class NexusDownloadCellConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.ElementAtOrDefault(0) is not DownloaderEntry entry)
+            return "";
+        var display = values.ElementAtOrDefault(1) as NexusDownloadRowDisplay;
+        if (display?.Owns(entry) != true)
+            display = null;
+        return (parameter as string) switch
+        {
+            "Author" => display?.Author ?? entry.Author,
+            "Category" => display?.Category ?? entry.Category,
+            "Version" => display?.Version ?? entry.Version,
+            _ => display?.Name ?? entry.Name
+        };
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+        targetTypes.Select(_ => Binding.DoNothing).ToArray();
+}
+
 public sealed class NexusUpdateTooltipConverter : IMultiValueConverter
 {
     public object Convert(
@@ -143,6 +165,9 @@ public sealed class NexusUpdateTooltipConverter : IMultiValueConverter
             string.Empty;
         var localization = values.ElementAtOrDefault(4) as
             LocalizationService;
+        if (values.ElementAtOrDefault(5) is NexusUpdateCheckStatus.ManualReviewRequired)
+            message = localization?.Get("DownloaderUpdateLineageManualReview") ??
+                "The exact Nexus file lineage could not be verified. Check it manually on Nexus.";
         return string.Format(
             culture,
             localization?.Get("DownloaderUpdateTooltip") ??

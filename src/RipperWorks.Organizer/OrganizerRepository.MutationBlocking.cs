@@ -27,8 +27,6 @@ public sealed partial class OrganizerRepository
         Guid? ignoredOperationId,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(packageId);
-
         try
         {
             await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);

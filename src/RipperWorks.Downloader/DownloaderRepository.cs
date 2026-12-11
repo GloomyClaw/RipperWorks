@@ -90,6 +90,35 @@ public sealed class DownloaderRepository : IDownloaderRepository
     public Task SaveEntryAsync(DownloaderEntry entry, CancellationToken cancellationToken = default) =>
         WriteAsync(connection => UpsertEntryAsync(connection, entry, null, cancellationToken), cancellationToken);
 
+    internal Task SaveSelectionAsync(Guid id, bool selected) => WriteAsync(async connection =>
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE DownloaderEntries SET IsSelected=$selected WHERE EntryId=$id;";
+        command.Parameters.AddWithValue("$id", id.ToString("N"));
+        command.Parameters.AddWithValue("$selected", selected ? 1 : 0);
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }, CancellationToken.None);
+
+    internal Task SaveNexusUpdateResultAsync(DownloaderEntry checkedEntry, CancellationToken token) =>
+        WriteAsync(async connection =>
+        {
+            var current = await LoadEntryAsync(checkedEntry.Id, token).ConfigureAwait(false);
+            if (current is null || PublicationStatusPolicy.IsPending(current.Status) ||
+                current.NexusFileId != checkedEntry.NexusFileId || current.NexusModId != checkedEntry.NexusModId ||
+                current.Source != checkedEntry.Source || current.Version != checkedEntry.Version ||
+                current.CatalogId != checkedEntry.CatalogId ||
+                !string.Equals(current.GameDomain, checkedEntry.GameDomain, StringComparison.OrdinalIgnoreCase))
+                return;
+            current.NexusFileUuid = checkedEntry.NexusFileUuid;
+            current.UpdateCheckStatus = checkedEntry.UpdateCheckStatus;
+            current.AvailableVersion = checkedEntry.AvailableVersion;
+            current.AvailableFileId = checkedEntry.AvailableFileId;
+            current.AvailableFileUuid = checkedEntry.AvailableFileUuid;
+            current.LastUpdateCheckUtc = checkedEntry.LastUpdateCheckUtc;
+            current.UpdateCheckMessage = checkedEntry.UpdateCheckMessage;
+            await UpsertEntryAsync(connection, current, null, token).ConfigureAwait(false);
+        }, token);
+
     public Task DeleteEntryAsync(Guid entryId, CancellationToken cancellationToken = default) =>
         WriteAsync(async connection =>
         {

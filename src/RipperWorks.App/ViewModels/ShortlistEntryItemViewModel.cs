@@ -1,6 +1,7 @@
 using System.Windows.Input;
 using RipperWorks.App.Services;
 using RipperWorks.Core;
+using RipperWorks.Downloader;
 
 namespace RipperWorks.App.ViewModels;
 
@@ -13,6 +14,10 @@ public sealed class ShortlistEntryItemViewModel : ObservableObject
     private bool _isInstalled;
     private string? _installedVersion;
     private string? _localStatusText;
+    private bool _metadataRestricted;
+    private NexusModDisplaySnapshot? _protectedDisplay;
+    private CancellationTokenRegistration _protection;
+    internal Func<bool>? HasCurrentResourceAccess { get; set; }
 
     public ShortlistEntryItemViewModel(
         ShortlistEntryRecord record,
@@ -39,21 +44,82 @@ public sealed class ShortlistEntryItemViewModel : ObservableObject
 
         Subtitle = $"# {record.NexusModId}";
 
-        OpenInNexusCommand = new RelayCommand(() => onOpenInNexus(this));
+        OpenInNexusCommand = new RelayCommand(() => { if (CanOpenInNexus) onOpenInNexus(this); }, () => CanOpenInNexus);
         RemoveCommand = new AsyncRelayCommand(() => onRemoveAsync(this));
     }
 
     public string GameDomain { get; }
     public long NexusModId { get; }
     public DateTimeOffset AddedAtUtc { get; }
-    public string? Name { get; }
-    public string? Author { get; }
-    public string? LastKnownVersion { get; }
-    public string DisplayName { get; }
+    public string? Name { get; private set; }
+    public string? Author { get; private set; }
+    public string? LastKnownVersion { get; private set; }
+    public string DisplayName { get; private set; }
     public string Subtitle { get; }
 
     public bool HasAuthor => !string.IsNullOrWhiteSpace(Author);
     public bool HasVersion => !string.IsNullOrWhiteSpace(LastKnownVersion);
+    internal bool CanOpenInNexus => !_metadataRestricted || _protectedDisplay?.IsCurrent() == true || HasCurrentResourceAccess?.Invoke() == true;
+    private NexusModMetadata? Allowed => _protectedDisplay?.IsCurrent() == true ? _protectedDisplay.Metadata : null;
+    public string PresentedName => Allowed is { } details ? "18+  " + details.Name : DisplayName;
+    public string? PresentedAuthor => Allowed?.Author ?? Author;
+    public string? PresentedVersion => Allowed?.Version ?? LastKnownVersion;
+    public string? PresentedCategory => Allowed?.Category;
+    internal bool NeedsProtectedLookup => _metadataRestricted || string.IsNullOrEmpty(Name);
+
+    internal void PresentProtectedMetadata(NexusModDisplaySnapshot value)
+    {
+        if (!value.IsAdult || !value.IsCurrent() || value.Metadata.ModId != NexusModId ||
+            !string.Equals(value.Metadata.GameDomain, GameDomain, StringComparison.OrdinalIgnoreCase))
+            return;
+        HideRestrictedMetadata();
+        _protection.Dispose();
+        _protectedDisplay = value;
+        _protection = NexusBrowserProtectedDisplay.Watch(value.Revocation, () =>
+        {
+            if (ReferenceEquals(_protectedDisplay, value))
+                ClearProtectedDisplay();
+        });
+        NotifyPresentation();
+    }
+
+    internal void ClearProtectedDisplay()
+    {
+        _protection.Dispose();
+        _protectedDisplay = null;
+        NotifyPresentation();
+    }
+
+    private void NotifyPresentation()
+    {
+        OnPropertyChanged(nameof(PresentedName));
+        OnPropertyChanged(nameof(PresentedAuthor));
+        OnPropertyChanged(nameof(PresentedVersion));
+        OnPropertyChanged(nameof(PresentedCategory));
+        NotifyResourceAccessChanged();
+    }
+
+    internal void NotifyResourceAccessChanged() => ((RelayCommand)OpenInNexusCommand).NotifyCanExecuteChanged();
+
+    internal void HideRestrictedMetadata()
+    {
+        if (_metadataRestricted)
+            return;
+        _metadataRestricted = true;
+        Name = Author = LastKnownVersion = null;
+        InstalledVersion = null;
+        if (IsInstalled)
+            LocalStatusText = _localization.Get("NexusBrowserPanelInstalled");
+        DisplayName = $"Nexus Mod #{NexusModId}";
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Author));
+        OnPropertyChanged(nameof(LastKnownVersion));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(HasAuthor));
+        OnPropertyChanged(nameof(HasVersion));
+        NotifyPresentation();
+        ((RelayCommand)OpenInNexusCommand).NotifyCanExecuteChanged();
+    }
 
     public string OpenOnNexusText => _localization.Get("NexusBrowserPanelOpenOnNexus");
     public string RemoveText => _localization.Get("NexusBrowserPanelRemove");
@@ -112,11 +178,11 @@ public sealed class ShortlistEntryItemViewModel : ObservableObject
         IsDownloaded = state.IsDownloaded;
         IsInLibrary = state.IsInLibrary;
         IsInstalled = state.IsInstalled;
-        InstalledVersion = state.InstalledVersion;
+        InstalledVersion = _metadataRestricted ? null : state.InstalledVersion;
 
         if (state.IsInstalled)
         {
-            LocalStatusText = !string.IsNullOrWhiteSpace(state.InstalledVersion)
+            LocalStatusText = !_metadataRestricted && !string.IsNullOrWhiteSpace(state.InstalledVersion)
                 ? string.Format(loc.Get("NexusBrowserPanelInstalledVersion"), state.InstalledVersion)
                 : loc.Get("NexusBrowserPanelInstalled");
         }

@@ -30,31 +30,44 @@ public sealed class NexusModLocalStateService : INexusModLocalStateService
         if (nexusModId <= 0)
             throw new ArgumentOutOfRangeException(nameof(nexusModId), "Nexus mod ID must be positive.");
 
-        var canonicalDomain = gameDomain.Trim().ToLowerInvariant();
+        return (await QueryBatchAsync([(gameDomain, nexusModId)], cancellationToken).ConfigureAwait(false)).Single();
+    }
 
-        var shortlistTask = _shortlistStore.ContainsAsync(canonicalDomain, nexusModId, cancellationToken);
+    internal async Task<IReadOnlyList<NexusModLocalState>> QueryBatchAsync(
+        IReadOnlyCollection<(string Game, long Mod)> identities, CancellationToken cancellationToken)
+    {
+        if (identities.Count == 0)
+            return [];
+
+        // SQLite async APIs can perform synchronous work before their first incomplete await.
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        if (cancellationToken.IsCancellationRequested)
+            await Task.FromCanceled(cancellationToken).ConfigureAwait(false);
+        var shortlistTask = _shortlistStore.LoadEntriesAsync(cancellationToken);
         var downloaderTask = _downloaderRepository.LoadEntriesAsync(cancellationToken);
         var libraryTask = _organizerRepository.LoadLibraryModsAsync(cancellationToken);
 
         await Task.WhenAll(shortlistTask, downloaderTask, libraryTask).ConfigureAwait(false);
 
-        var isShortlisted = await shortlistTask.ConfigureAwait(false);
+        var shortlisted = (await shortlistTask.ConfigureAwait(false))
+            .Select(entry => (entry.GameDomain.Trim().ToLowerInvariant(), entry.NexusModId)).ToHashSet();
         var allDownloaderEntries = await downloaderTask.ConfigureAwait(false);
         var allLibraryMods = await libraryTask.ConfigureAwait(false);
 
-        var matchingDownloads = allDownloaderEntries
-            .Where(e => e.Source == DownloaderSource.Nexus &&
-                        e.NexusModId == nexusModId &&
-                        string.Equals(e.GameDomain?.Trim(), canonicalDomain, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var downloads = allDownloaderEntries.Where(entry => entry.Source == DownloaderSource.Nexus && entry.NexusModId.HasValue)
+            .ToLookup(entry => (entry.GameDomain?.Trim().ToLowerInvariant(), entry.NexusModId!.Value));
+        var mods = allLibraryMods.Where(mod => mod.Source == PackageSource.Nexus && mod.NexusModId.HasValue)
+            .ToLookup(mod => (mod.GameDomain?.Trim().ToLowerInvariant(), mod.NexusModId!.Value));
+        return identities.Select(identity => (Game: identity.Game.Trim().ToLowerInvariant(), identity.Mod)).Distinct()
+            .Select(identity => CreateState(identity.Game, identity.Mod, shortlisted.Contains(identity),
+                downloads[identity], mods[identity].FirstOrDefault())).ToArray();
+    }
 
-        var isInDownloader = matchingDownloads.Count > 0;
+    private static NexusModLocalState CreateState(string canonicalDomain, long nexusModId, bool isShortlisted,
+        IEnumerable<DownloaderEntry> matchingDownloads, LibraryModRecord? matchingMod)
+    {
+        var isInDownloader = matchingDownloads.Any();
         var isDownloaded = matchingDownloads.Any(e => e.Status == DownloaderStatus.Downloaded);
-
-        var matchingMod = allLibraryMods.FirstOrDefault(m =>
-            m.Source == PackageSource.Nexus &&
-            m.NexusModId == nexusModId &&
-            string.Equals(m.GameDomain?.Trim(), canonicalDomain, StringComparison.OrdinalIgnoreCase));
 
         var isInLibrary = matchingMod is not null;
         var localVersions = matchingMod is not null

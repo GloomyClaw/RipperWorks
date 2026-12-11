@@ -100,12 +100,16 @@ public sealed class NexusGraphQlRequirementClient
             "modsRequiringThisMod",
             cancellationToken);
 
+    internal Task<NexusRequirementQueryResult> GetProtectedLegacyAsync(NexusModIdentity mod,
+        NexusAuthorizedReadTransport.Operation read, CancellationToken ct) =>
+        QueryAsync(mod, NexusRequirementTraversal.ForwardRequirements, ForwardQuery, "nexusRequirements", ct, read);
+
     private async Task<NexusRequirementQueryResult> QueryAsync(
         NexusModIdentity queriedMod,
         NexusRequirementTraversal traversal,
         string query,
         string collectionName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, NexusAuthorizedReadTransport.Operation? authorized = null)
     {
         if (!IsValidIdentity(queriedMod))
         {
@@ -125,11 +129,19 @@ public sealed class NexusGraphQlRequirementClient
             for (var page = 0; page < _options.MaximumPageCount; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                using var response = await SendPageAsync(
+                using var response = authorized is null ? await SendPageAsync(
                     queriedMod,
                     query,
                     offset,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken).ConfigureAwait(false) : await authorized.ReadAsync(
+                        NexusApiRead.GraphProtectedLegacyRequirements, queriedMod.ModId, offset, null, root =>
+                        {
+                            NexusReadResponse.RequireProtectedLegacyRoot(root, queriedMod.ModId);
+                            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                            {
+                                Content = new StringContent(root.GetRawText(), Encoding.UTF8, "application/json")
+                            };
+                        }, cancellationToken).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     return NexusRequirementQueryResult.Failed(new(
@@ -159,6 +171,18 @@ public sealed class NexusGraphQlRequirementClient
                 using (document)
                 {
                     var hasErrors = HasGraphQlErrors(document.RootElement);
+                    if (!hasErrors && traversal == NexusRequirementTraversal.ForwardRequirements &&
+                        document.RootElement.TryGetProperty("data", out var selectorData) &&
+                        selectorData.ValueKind == JsonValueKind.Object &&
+                        selectorData.TryGetProperty("mod", out var selectorMod) &&
+                        selectorMod.ValueKind == JsonValueKind.Object &&
+                        selectorMod.TryGetProperty("legacyModRequirementsEnabled", out var selector) &&
+                        selector.ValueKind == JsonValueKind.False)
+                    {
+                        // A modern mod need not return a legacy collection. The V3 pipeline
+                        // still independently verifies the requested mod and exact file version.
+                        return NexusRequirementQueryResult.Modern(legacyModRequirementsEnabled: false);
+                    }
                     if (!TryGetCollection(
                             document.RootElement,
                             collectionName,
@@ -199,10 +223,6 @@ public sealed class NexusGraphQlRequirementClient
                                 "Nexus GraphQL response omitted or contained a non-boolean legacyModRequirementsEnabled selector.");
                         }
 
-                        if (legacyEnabled == false)
-                        {
-                            return NexusRequirementQueryResult.Modern(legacyModRequirementsEnabled: false);
-                        }
                     }
 
                     var pageResult = ParsePage(
@@ -283,6 +303,7 @@ public sealed class NexusGraphQlRequirementClient
                 NexusRequirementFailureKind.Transport,
                 $"Nexus GraphQL transport timed out: {exception.Message}");
         }
+        catch (NexusApiReadException) when (authorized is not null) { throw; }
         catch (HttpRequestException exception)
         {
             return Failure(

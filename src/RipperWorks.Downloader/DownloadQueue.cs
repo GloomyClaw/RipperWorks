@@ -51,12 +51,11 @@ public sealed class DownloadQueue : IDownloadQueue
         {
             if (!entries.TryGetValue(record.EntryId, out var entry) ||
                 PublicationStatusPolicy.IsPending(entry.Status) ||
-                record.Status is DownloaderStatus.Downloaded or
-                    DownloaderStatus.Canceled ||
-                !Uri.TryCreate(
-                    record.SourceUrl,
-                    UriKind.Absolute,
-                    out var uri))
+                record.Status == DownloaderStatus.Downloaded || entry.Status == DownloaderStatus.Downloaded)
+                continue;
+            if (await NexusDownloadRequestSafety.RequireFreshLinkOnRestoreAsync(
+                _repository, entry, record, _temporaryRoot(), () => ReportRetiredPart(entry), cancellationToken).ConfigureAwait(false) ||
+                !Uri.TryCreate(record.SourceUrl, UriKind.Absolute, out var uri))
             {
                 continue;
             }
@@ -71,24 +70,29 @@ public sealed class DownloadQueue : IDownloadQueue
         }
     }
 
-    public async Task EnqueueAsync(
-        DownloaderEntry entry,
-        Uri downloadUri,
-        CancellationToken cancellationToken = default)
+    public Task EnqueueAsync(DownloaderEntry entry, Uri downloadUri, CancellationToken cancellationToken = default) =>
+        EnqueueCoreAsync(entry, downloadUri, NexusDownloadRequestSafety.RequiresMemoryOnly(entry, downloadUri), cancellationToken);
+
+    internal Task EnqueueTransientNexusAsync(DownloaderEntry entry, Uri downloadUri, CancellationToken cancellationToken) =>
+        EnqueueCoreAsync(entry, downloadUri, transient: true, cancellationToken);
+
+    private async Task EnqueueCoreAsync(DownloaderEntry entry, Uri downloadUri, bool transient, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         Directory.CreateDirectory(_temporaryRoot());
         var extension = Path.GetExtension(
-            Uri.UnescapeDataString(downloadUri.AbsolutePath));
+            transient ? entry.ArchiveFileName : Uri.UnescapeDataString(downloadUri.AbsolutePath));
+        if (transient && extension.ToLowerInvariant() is not (".zip" or ".7z" or ".rar"))
+            extension = ".zip";
         if (string.IsNullOrWhiteSpace(extension))
             extension = ".zip";
         var partPath = Path.Combine(
             Path.GetFullPath(_temporaryRoot()),
-            $"{entry.Id:N}{extension}.part");
+            transient ? $"{entry.Id:N}.{Guid.NewGuid():N}{extension}.part" : $"{entry.Id:N}{extension}.part");
         var record = new DownloaderDownloadRecord
         {
             EntryId = entry.Id,
-            SourceUrl = downloadUri.ToString(),
+            SourceUrl = transient ? "" : downloadUri.ToString(),
             TemporaryPath = partPath,
             BytesDownloaded = File.Exists(partPath)
                 ? new FileInfo(partPath).Length
@@ -139,6 +143,8 @@ public sealed class DownloadQueue : IDownloadQueue
             var run = RequireRun(job);
             if (!run.Task.IsCompleted)
                 return;
+            if (run.Record.SourceUrl.Length == 0)
+                throw new InvalidOperationException(NexusDownloadRequestSafety.NewLinkMessage);
             await ObserveAndDisposeAsync(run).ConfigureAwait(false);
             await _repository.EnsureNoPendingPublicationAsync(entryId, cancellationToken).ConfigureAwait(false);
             await SetStatusAsync(
@@ -169,6 +175,7 @@ public sealed class DownloadQueue : IDownloadQueue
                 run,
                 DownloaderStatus.Canceled,
                 cancellationToken).ConfigureAwait(false);
+            NexusDownloadRequestSafety.DiscardOwnedPart(run.Record, _temporaryRoot(), () => ReportRetiredPart(run.Entry));
         }
         finally
         {
@@ -193,6 +200,8 @@ public sealed class DownloadQueue : IDownloadQueue
                 await CancelAndObserveAsync(previous).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             await _repository.EnsureNoPendingPublicationAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+            if (persistRequest && job.Current is { } retired && retired.Record.TemporaryPath != record.TemporaryPath)
+                NexusDownloadRequestSafety.DiscardOwnedPart(retired.Record, _temporaryRoot(), () => ReportRetiredPart(entry));
             if (persistRequest)
             {
                 entry.TemporaryPath = record.TemporaryPath;
@@ -230,6 +239,9 @@ public sealed class DownloadQueue : IDownloadQueue
             CancellationToken.None);
     }
 
+    private void ReportRetiredPart(DownloaderEntry entry) =>
+        TryTechnicalLog("TransientPartCleanupDeferred", entry, null);
+
     private async Task RunOwnedAsync(DownloadQueueWorkerRun run)
     {
         try
@@ -239,11 +251,12 @@ public sealed class DownloadQueue : IDownloadQueue
         }
         catch (Exception exception)
         {
+            var diagnostic = NexusDownloadRequestSafety.SafeFailure(run.Record, exception);
             TryTechnicalLog(
                 "DownloadWorkerFaultObserved",
                 run.Entry,
-                exception);
-            await PersistUnexpectedFaultAsync(run, exception)
+                diagnostic);
+            await PersistUnexpectedFaultAsync(run, diagnostic)
                 .ConfigureAwait(false);
         }
     }
@@ -290,10 +303,9 @@ public sealed class DownloadQueue : IDownloadQueue
             var offset = File.Exists(partPath)
                 ? new FileInfo(partPath).Length
                 : 0;
-            await using var response = await _transport.OpenReadAsync(
-                job.Uri,
-                offset,
-                token).ConfigureAwait(false);
+            await using var response = await (job.Record.SourceUrl.Length == 0 && _transport is HttpDownloadTransport http
+                ? http.OpenSignedReadAsync(job.Uri, offset, token)
+                : _transport.OpenReadAsync(job.Uri, offset, token)).ConfigureAwait(false);
             if (!NexusMetadataMerge.IsMeaningful(
                     job.Entry.ArchiveFileName) &&
                 NexusMetadataMerge.IsMeaningful(response.FileName))
@@ -407,14 +419,14 @@ public sealed class DownloadQueue : IDownloadQueue
                     job.Entry.NexusFileUuid =
                         job.Entry.AvailableFileUuid;
                 }
-                job.Entry.UpdateCheckStatus =
-                    NexusUpdateCheckStatus.UpToDate;
+                var needsCheck = job.Record.SourceUrl.Length == 0;
+                job.Entry.UpdateCheckStatus = needsCheck
+                    ? NexusUpdateCheckStatus.NotChecked : NexusUpdateCheckStatus.UpToDate;
                 job.Entry.AvailableVersion = string.Empty;
                 job.Entry.AvailableFileId = null;
                 job.Entry.AvailableFileUuid = string.Empty;
-                job.Entry.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
-                job.Entry.UpdateCheckMessage =
-                    "Скачанная версия отмечена как актуальная.";
+                job.Entry.LastUpdateCheckUtc = needsCheck ? null : DateTimeOffset.UtcNow;
+                job.Entry.UpdateCheckMessage = needsCheck ? "" : "Скачанная версия отмечена как актуальная.";
             }
             job.Record = job.Record with
             {
@@ -432,7 +444,8 @@ public sealed class DownloadQueue : IDownloadQueue
         }
         catch (Exception exception)
         {
-            _technicalLog?.Invoke("DownloadFailed", job.Entry, exception);
+            var diagnostic = NexusDownloadRequestSafety.SafeFailure(job.Record, exception);
+            _technicalLog?.Invoke("DownloadFailed", job.Entry, diagnostic);
             if (PublicationStatusPolicy.IsPending(job.Entry.Status))
             {
                 EntryChanged?.Invoke(this, job.Entry);
@@ -440,11 +453,11 @@ public sealed class DownloadQueue : IDownloadQueue
             else
             {
                 job.Entry.Status = DownloaderStatus.Error;
-                job.Entry.Error = exception.Message;
+                job.Entry.Error = diagnostic.Message;
                 job.Record = job.Record with
                 {
                     Status = DownloaderStatus.Error,
-                    Error = exception.Message
+                    Error = diagnostic.Message
                 };
                 await PersistAsync(
                     job,

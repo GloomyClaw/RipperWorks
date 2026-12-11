@@ -801,6 +801,22 @@
                                        Text="{Binding Settings.NexusStatus}"
                                        TextWrapping="Wrap"
                                        Style="{StaticResource SecondaryTextStyle}" />
+                            <StackPanel Margin="0,12,0,0"
+                                        DataContext="{Binding Settings.NexusAccount}">
+                                <WrapPanel>
+                                    <Button x:Name="NexusSignInButton" Margin="0,0,8,0"
+                                            Content="{Binding SignInLabel}" Command="{Binding SignInCommand}" />
+                                    <Button x:Name="NexusCancelSignInButton" Margin="0,0,8,0"
+                                            Content="{Binding CancelLabel}" Command="{Binding CancelCommand}" />
+                                    <Button x:Name="NexusSignOutButton" Content="{Binding SignOutLabel}"
+                                            Command="{Binding SignOutCommand}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap"
+                                           Style="{StaticResource SecondaryTextStyle}" />
+                                <TextBlock x:Name="NexusSignedInAccount" Text="{Binding AccountName}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="NexusSeparateSessionsHint" Text="{Binding SeparateSessionsHint}" TextWrapping="Wrap"
+                                           Style="{StaticResource SecondaryTextStyle}" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </Grid>

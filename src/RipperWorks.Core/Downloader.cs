@@ -214,7 +214,12 @@ public sealed record NxmLink(
     long ModId,
     long FileId,
     string Key,
-    long Expires);
+    long Expires)
+{
+    public long? UserId { get; init; }
+
+    public override string ToString() => "Nexus download activation";
+}
 
 public sealed record NexusPageLink(
     string GameDomain,
@@ -415,8 +420,7 @@ public interface INexusModUpdateCheckService
 public static class NexusAuthenticatedFeatureAvailability
 {
     public const string UnavailableMessage =
-        "Authenticated Nexus functionality is temporarily unavailable while " +
-        "OAuth integration is pending Nexus Mods approval.";
+        "This Nexus operation is unavailable in the current session or workflow.";
 }
 
 public sealed class NexusAuthenticatedFeatureUnavailableException()
@@ -452,9 +456,16 @@ public interface INxmProtocolRegistration
     bool IsRegistered(string executablePath);
 }
 
-public sealed record InstanceMessage(
-    string Argument,
-    bool IsActivationOnly);
+public enum InstanceActivationKind : byte { Activate = 1, NexusDownload = 2, NexusOAuth = 3 }
+
+public sealed record InstanceMessage(string Argument, bool IsActivationOnly)
+{
+    public InstanceActivationKind Kind => IsActivationOnly ? InstanceActivationKind.Activate :
+        Argument.StartsWith("ripperworks:", StringComparison.OrdinalIgnoreCase)
+            ? InstanceActivationKind.NexusOAuth : InstanceActivationKind.NexusDownload;
+
+    public override string ToString() => $"Application activation: {Kind}";
+}
 
 public interface ISingleInstanceCoordinator : IAsyncDisposable
 {
@@ -468,34 +479,46 @@ public interface ISingleInstanceCoordinator : IAsyncDisposable
 public static partial class DownloaderLinkParser
 {
     [GeneratedRegex(
-        @"^nxm://(?<game>[^/]+)/mods/(?<mod>\d+)/files/(?<file>\d+)\?(?<query>.+)$",
+        @"\Anxm://(?<game>[a-z0-9_-]+)/mods/(?<mod>[0-9]+)/files/(?<file>[0-9]+)\?(?<query>.+)\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NxmRegex();
 
     [GeneratedRegex(
-        @"^https://(?:www\.)?nexusmods\.com/(?<game>[^/]+)/mods/(?<mod>\d+)",
+        @"^https://(?:www\.)?nexusmods\.com/(?<game>[a-z0-9_-]+)/mods/(?<mod>[0-9]+)(?=$|[/?#])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NexusRegex();
 
     public static bool TryParseNxm(string? value, out NxmLink? link)
     {
         link = null;
-        var match = NxmRegex().Match(value?.Trim() ?? string.Empty);
-        if (!match.Success)
+        if (value is null || value.Length > 4096 || value.Any(c => char.IsControl(c) || c == '#'))
             return false;
-        var query = ParseQuery(match.Groups["query"].Value);
-        if (!query.TryGetValue("key", out var key) ||
-            !query.TryGetValue("expires", out var expiresText) ||
-            !long.TryParse(expiresText, out var expires))
+        var match = NxmRegex().Match(value.Trim());
+        if (!match.Success || !long.TryParse(match.Groups["mod"].Value, out var mod) || mod <= 0 ||
+            !long.TryParse(match.Groups["file"].Value, out var file) || file <= 0)
+            return false;
+        var query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in match.Groups["query"].Value.Split('&'))
         {
-            return false;
+            var separator = part.IndexOf('=');
+            if (separator <= 0 || !query.TryAdd(Uri.UnescapeDataString(part[..separator]),
+                Uri.UnescapeDataString(part[(separator + 1)..])))
+                return false;
         }
-        link = new(
-            match.Groups["game"].Value,
-            long.Parse(match.Groups["mod"].Value),
-            long.Parse(match.Groups["file"].Value),
-            key,
-            expires);
+        if (!query.TryGetValue("key", out var key) || key.Length is not (> 0 and <= 2048) ||
+            key.Any(c => c is <= ' ' or >= '\u007f') ||
+            !query.TryGetValue("expires", out var expiresText) ||
+            !long.TryParse(expiresText, out var expires) || expires <= 0)
+            return false;
+        long? userId = null;
+        if (query.TryGetValue("user_id", out var owner))
+        {
+            if (!long.TryParse(owner, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsedOwner) || parsedOwner <= 0)
+                return false;
+            userId = parsedOwner;
+        }
+        link = new(match.Groups["game"].Value, mod, file, key, expires) { UserId = userId };
         return true;
     }
 
@@ -506,25 +529,28 @@ public static partial class DownloaderLinkParser
         link = null;
         var text = value?.Trim() ?? string.Empty;
         var match = NexusRegex().Match(text);
-        if (!match.Success)
+        if (!match.Success || !long.TryParse(match.Groups["mod"].Value, out var modId) || modId <= 0)
             return false;
         long? fileId = null;
         if (Uri.TryCreate(text, UriKind.Absolute, out var uri))
         {
-            var query = ParseQuery(uri.Query.TrimStart('?'));
-            foreach (var key in new[] { "file_id", "fileid" })
+            foreach (var part in uri.Query.TrimStart('?').Split('&'))
             {
-                if (query.TryGetValue(key, out var raw) &&
-                    long.TryParse(raw, out var parsed))
+                var fields = part.Split('=', 2);
+                var name = Uri.UnescapeDataString(fields[0]);
+                if (name.Equals("file_id", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("fileid", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (fileId.HasValue || fields.Length != 2 ||
+                        !long.TryParse(Uri.UnescapeDataString(fields[1]), out var parsed) || parsed <= 0)
+                        return false;
                     fileId = parsed;
-                    break;
                 }
             }
         }
         link = new(
             match.Groups["game"].Value,
-            long.Parse(match.Groups["mod"].Value),
+            modId,
             fileId);
         return true;
     }
@@ -569,12 +595,4 @@ public static partial class DownloaderLinkParser
         return builder.Uri;
     }
 
-    private static Dictionary<string, string> ParseQuery(string query) =>
-        query.Split('&', StringSplitOptions.RemoveEmptyEntries)
-            .Select(part => part.Split('=', 2))
-            .Where(parts => parts.Length == 2)
-            .ToDictionary(
-                parts => Uri.UnescapeDataString(parts[0]),
-                parts => Uri.UnescapeDataString(parts[1]),
-                StringComparer.OrdinalIgnoreCase);
 }

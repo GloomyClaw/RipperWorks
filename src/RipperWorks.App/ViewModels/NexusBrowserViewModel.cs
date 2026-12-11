@@ -142,6 +142,13 @@ public sealed class NexusBrowserViewModel : ObservableObject, IDisposable
         return NexusBrowserNavigationPolicy.Evaluate(uriString);
     }
 
+    internal void InvalidateSameDocument(string target)
+    {
+        if (!_isDisposed && CurrentPageContext is not null &&
+            string.Equals(CurrentUri?.AbsoluteUri, target, StringComparison.Ordinal))
+            CurrentPageContext = null;
+    }
+
     public void UpdateCurrentLocation(string? uriString, bool canGoBack = false, bool canGoForward = false)
     {
         if (_isDisposed)

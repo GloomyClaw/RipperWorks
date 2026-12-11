@@ -7,6 +7,7 @@
         <local:DownloaderStatusConverter x:Key="DownloaderStatusConverter" />
         <local:DownloaderSourceConverter x:Key="DownloaderSourceConverter" />
         <local:ByteSizeConverter x:Key="ByteSizeConverter" />
+        <local:NexusDownloadCellConverter x:Key="NexusDownloadCellConverter" />
         <local:NexusUpdateStatusConverter
             x:Key="NexusUpdateStatusConverter" />
         <local:NexusUpdateTooltipConverter
@@ -222,6 +223,8 @@
                   SelectionUnit="FullRow"
                   MouseDoubleClick="DownloadsGrid_OnMouseDoubleClick"
                   PreviewMouseRightButtonDown="DownloadsGrid_OnPreviewMouseRightButtonDown"
+                  LoadingRow="DownloadsGrid_OnLoadingRow"
+                  UnloadingRow="DownloadsGrid_OnUnloadingRow"
                   HorizontalScrollBarVisibility="Auto"
                   VerticalScrollBarVisibility="Auto">
             <DataGrid.ContextMenu>
@@ -300,9 +303,15 @@
                     </DataGridTemplateColumn.Header>
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Name}"
-                                       ToolTip="{Binding Name}"
-                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource NexusDownloadCellConverter}" ConverterParameter="Name">
+                                        <Binding />
+                                        <Binding Path="Tag" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                        <Binding Path="Tag.Name" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -313,9 +322,15 @@
                     </DataGridTemplateColumn.Header>
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Category}"
-                                       ToolTip="{Binding Category}"
-                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource NexusDownloadCellConverter}" ConverterParameter="Category">
+                                        <Binding />
+                                        <Binding Path="Tag" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                        <Binding Path="Tag.Category" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -335,9 +350,15 @@
                     </DataGridTemplateColumn.Header>
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Author}"
-                                       ToolTip="{Binding Author}"
-                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource NexusDownloadCellConverter}" ConverterParameter="Author">
+                                        <Binding />
+                                        <Binding Path="Tag" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                        <Binding Path="Tag.Author" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -349,14 +370,25 @@
                                     Binding="{Binding NexusFileId}"
                                     Width="82"
                                     MinWidth="75" />
-                <DataGridTextColumn Binding="{Binding Version}"
-                                    Width="100"
-                                    MinWidth="90">
-                    <DataGridTextColumn.Header>
+                <DataGridTemplateColumn SortMemberPath="Version" Width="100" MinWidth="90">
+                    <DataGridTemplateColumn.Header>
                         <TextBlock Text="{Binding DataContext.VersionColumn,
                                                  RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}" />
-                    </DataGridTextColumn.Header>
-                </DataGridTextColumn>
+                    </DataGridTemplateColumn.Header>
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock>
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource NexusDownloadCellConverter}" ConverterParameter="Version">
+                                        <Binding />
+                                        <Binding Path="Tag" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                        <Binding Path="Tag.Version" RelativeSource="{RelativeSource AncestorType={x:Type DataGridRow}}" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTemplateColumn Width="170" MinWidth="150">
                     <DataGridTemplateColumn.Header>
                         <TextBlock Text="{Binding DataContext.UpdateColumn,
@@ -404,6 +436,7 @@
                                         <Binding Path="AvailableVersion" />
                                         <Binding Path="DataContext.Localization"
                                                  RelativeSource="{RelativeSource AncestorType={x:Type DataGrid}}" />
+                                        <Binding Path="UpdateCheckStatus" />
                                     </MultiBinding>
                                 </TextBlock.Text>
                                 <TextBlock.ToolTip>

@@ -354,7 +354,7 @@ public sealed class DownloadArchivePublisher : IDownloadArchivePublisher
             entry.Progress = 100;
             entry.BytesPerSecond = 0;
             entry.Error = string.Empty;
-            ApplyPublishedUpdateState(entry);
+            ApplyPublishedUpdateState(entry, intent.Origin);
             await _repository.SaveEntryAsync(
                 entry,
                 CancellationToken.None).ConfigureAwait(false);
@@ -505,10 +505,18 @@ public sealed class DownloadArchivePublisher : IDownloadArchivePublisher
         destination.UpdateCheckMessage = source.UpdateCheckMessage;
     }
 
-    private static void ApplyPublishedUpdateState(DownloaderEntry entry)
+    private static void ApplyPublishedUpdateState(DownloaderEntry entry, ArchivePublicationOrigin origin)
     {
         if (entry.Source != DownloaderSource.Nexus)
             return;
+        if (origin != ArchivePublicationOrigin.DownloadJob)
+        {
+            entry.UpdateCheckStatus = NexusUpdateCheckStatus.NotChecked;
+            entry.AvailableVersion = entry.AvailableFileUuid = entry.UpdateCheckMessage = string.Empty;
+            entry.AvailableFileId = null;
+            entry.LastUpdateCheckUtc = null;
+            return;
+        }
         if (entry.AvailableFileId == entry.NexusFileId &&
             !string.IsNullOrWhiteSpace(entry.AvailableFileUuid))
         {

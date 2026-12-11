@@ -32,6 +32,7 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
     private IReadOnlyList<InstalledFileRecord> _installedFileRecords = [];
     private IReadOnlyList<PackageRelationView> _relationRecords = [];
     private NexusModDetailsData _nexus = new(false, null, false);
+    private readonly LocalReverseRelationDisplay _reverseDisplay = new();
     private bool _isBusy;
     private string _loadError = string.Empty;
     private bool _disposed;
@@ -519,6 +520,7 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _reverseDisplay.Dispose();
         _localization.LanguageChanged -= Localization_OnLanguageChanged;
         Library.RequestCloseModDetails -= OnModRequestClose;
         if (_mod is not null)
@@ -866,6 +868,17 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
 
         OutgoingRelations = outgoingList;
 
+        RebuildIncomingRelations();
+        RootChoices = Mod.RootChoices
+            .Select(choice => new ModDetailsRootChoiceViewModel(
+                FormatRoot(choice.Root),
+                choice.IsSelected,
+                choice.SelectCommand))
+            .ToArray();
+    }
+
+    private void RebuildIncomingRelations()
+    {
         var incomingList = new List<ModRelationRowViewModel>();
         var localIncomingBySource = new List<(
             PackageRelationView Local,
@@ -883,15 +896,11 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
                 p.Archives.Any(a => a.Package.PackageId == sourcePackageId));
             var sourceLibModId = sourceRow?.LibraryModId ??
                 sourceArchive?.Package.LibraryModId;
-            NexusModIdentity? sourceNexusId = sourceRow?.Record.NexusModId is > 0
-                ? new NexusModIdentity(
-                    NexusGameIdentityBridge.Cyberpunk2077NexusGameId,
-                    sourceRow.Record.NexusModId.Value)
-                : sourceArchive?.Package.NexusModId is > 0
-                    ? new NexusModIdentity(
-                        NexusGameIdentityBridge.Cyberpunk2077NexusGameId,
-                        sourceArchive.Package.NexusModId.Value)
-                    : null;
+            var sourceRecord = sourceRow?.Record ?? sourceArchive?.Package;
+            NexusModIdentity? sourceNexusId = sourceRecord is { Source: PackageSource.Nexus, NexusModId: > 0 } &&
+                NexusGameIdentityBridge.TryGetNexusGameId(sourceRecord.GameDomain, out var gameId)
+                ? new NexusModIdentity(gameId, sourceRecord.NexusModId.Value)
+                : null;
             localIncomingBySource.Add((
                 relation,
                 sourceLibModId,
@@ -900,7 +909,11 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
         }
 
         var matchedIncomingLocal = new HashSet<int>();
-        var nexusIncoming = _nexus.Relations?.Reverse.Relations ?? [];
+        var nexusIncoming = LocalReverseRelationDisplay.Current(_nexus.Relations?.Reverse.Relations ?? []);
+        if (_nexus.Relations is { } relations)
+            _nexus = _nexus with { Relations = relations with { Reverse = relations.Reverse with { Relations = nexusIncoming } } };
+        if (!_disposed)
+            _reverseDisplay.Observe(nexusIncoming, OnReverseAccessRevoked);
 
         foreach (var nexusEdge in nexusIncoming)
         {
@@ -977,12 +990,17 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
         }
 
         IncomingRelations = incomingList;
-        RootChoices = Mod.RootChoices
-            .Select(choice => new ModDetailsRootChoiceViewModel(
-                FormatRoot(choice.Root),
-                choice.IsSelected,
-                choice.SelectCommand))
-            .ToArray();
+    }
+
+    private void OnReverseAccessRevoked()
+    {
+        if (_disposed)
+            return;
+        RebuildIncomingRelations();
+        OnPropertyChanged(nameof(IncomingRelations));
+        OnPropertyChanged(nameof(DependentsSectionHeader));
+        OnPropertyChanged(nameof(HasIncomingRelations));
+        OnPropertyChanged(nameof(ShowEmptyIncomingRelations));
     }
 
     private static IReadOnlyList<OrganizerPackageRecord> OrderArchives(
@@ -1259,7 +1277,7 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
 
     public async Task AddToDownloadsAsync(ModRelationRowViewModel row)
     {
-        if (row.TargetNexusIdentity is null || row.Availability != NexusRequirementLocalAvailability.Missing)
+        if (!row.CanAddToDownloads || row.TargetNexusIdentity is null)
             return;
 
         IsBusy = true;
@@ -1287,13 +1305,9 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
             RebuildReadOnlyRows();
             NotifyAll();
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
         catch (Exception exception)
         {
-            LoadError = exception.Message;
+            LoadError = _localization.Get(NexusFailurePresentation.Key(exception));
             NotifyAll();
         }
         finally
@@ -1702,7 +1716,8 @@ public sealed class ModRelationRowViewModel
         bool isOutgoing,
         LocalizationService localization,
         ModDetailsDialogViewModel? dialog,
-        Func<Task>? onRemove)
+        Func<Task>? onRemove,
+        Func<bool>? hasCurrentAccess)
     {
         _dialog = dialog;
         _localization = localization;
@@ -1722,6 +1737,7 @@ public sealed class ModRelationRowViewModel
                 ? localization.Get("NexusAdultBadge")
                 : null;
         var contentRestricted = contentAccess.IsRestricted();
+        bool IsCurrent() => hasCurrentAccess?.Invoke() != false;
 
         CanOpenModDetails = !contentRestricted &&
             availability is (
@@ -1729,19 +1745,19 @@ public sealed class ModRelationRowViewModel
                 NexusRequirementLocalAvailability.InLibrary);
         OpenModDetailsCommand = new AsyncRelayCommand(async () =>
         {
-            if (_dialog is not null)
+            if (IsCurrent() && _dialog is not null)
                 await _dialog.OpenModDetailsForNexusIdentityAsync(TargetLibraryModId, TargetNexusIdentity);
-        }, () => CanOpenModDetails);
+        }, () => IsCurrent() && CanOpenModDetails);
 
         CanOpenInDownloads = !contentRestricted &&
             availability == NexusRequirementLocalAvailability.InDownloads &&
             TargetNexusIdentity.HasValue;
         OpenInDownloadsCommand = new AsyncRelayCommand(() =>
         {
-            if (_dialog is not null && TargetNexusIdentity.HasValue)
+            if (IsCurrent() && _dialog is not null && TargetNexusIdentity.HasValue)
                 _dialog.Library.WindowService.NavigateToDownloads(TargetNexusIdentity.Value);
             return Task.CompletedTask;
-        }, () => CanOpenInDownloads);
+        }, () => IsCurrent() && CanOpenInDownloads);
 
         CanOpenOnNexus = !contentRestricted &&
             availability == NexusRequirementLocalAvailability.Missing &&
@@ -1775,7 +1791,7 @@ public sealed class ModRelationRowViewModel
 
         if (onRemove is not null)
         {
-            RemoveCommand = new AsyncRelayCommand(onRemove);
+            RemoveCommand = new AsyncRelayCommand(() => IsCurrent() ? onRemove() : Task.CompletedTask, IsCurrent);
             CanRemove = true;
         }
         else
@@ -1786,15 +1802,17 @@ public sealed class ModRelationRowViewModel
 
         CopyNameCommand = new RelayCommand(() =>
         {
+            if (!IsCurrent())
+                return;
             try { System.Windows.Clipboard.SetText(Name); } catch { }
-        });
+        }, IsCurrent);
         CopyModIdCommand = new RelayCommand(() =>
         {
-            if (TargetNexusIdentity.HasValue)
+            if (IsCurrent() && TargetNexusIdentity.HasValue)
             {
                 try { System.Windows.Clipboard.SetText(TargetNexusIdentity.Value.ModId.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch { }
             }
-        }, () => !contentRestricted && TargetNexusIdentity.HasValue);
+        }, () => IsCurrent() && !contentRestricted && TargetNexusIdentity.HasValue);
     }
 
     public static ModRelationRowViewModel FromNexus(
@@ -1810,6 +1828,7 @@ public sealed class ModRelationRowViewModel
             : outgoing
                 ? BuildForwardName(relation.Edge.Target, localization)
                 : FirstNonEmpty(
+                    relation.ReverseAdultDisplay?.Metadata.Name,
                     relation.Edge.SourceMetadata?.DisplayName,
                     relation.LocalState.DisplayName,
                     string.Format(
@@ -1865,7 +1884,8 @@ public sealed class ModRelationRowViewModel
             outgoing,
             localization,
             dialog,
-            onRemove);
+            onRemove,
+            outgoing ? null : () => LocalReverseRelationDisplay.IsCurrent(relation));
     }
 
     private static string FirstNonEmpty(params string?[] values) =>
@@ -1992,7 +2012,8 @@ public sealed class ModRelationRowViewModel
             outgoing,
             localization,
             dialog,
-            removeAction)
+            removeAction,
+            outgoing ? null : () => LocalReverseRelationDisplay.IsCurrent(nexusRelation))
         {
             Relation = localRelation,
             Type = type,

@@ -20,6 +20,10 @@ public sealed class NexusRequirementSyncService :
     private readonly object _inFlightGate = new();
     private readonly Dictionary<NexusModIdentity, InFlightRefresh> _inFlight = [];
     private readonly HashSet<NexusModIdentity> _ambiguousMods = [];
+    private readonly NexusAccountForwardObservations _accountForward = new();
+    internal NexusApiClient? DisplayApi { get; init; }
+
+    internal void StopLocalReverseObservations() => _accountForward.Dispose();
 
     public NexusRequirementSyncService(
         INexusGraphQlRequirementClient client,
@@ -131,6 +135,7 @@ public sealed class NexusRequirementSyncService :
         NexusModIdentity queriedMod,
         CancellationToken cancellationToken = default)
     {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         await EnsureStoreReadyAsync(queriedMod, cancellationToken)
             .ConfigureAwait(false);
         var forwardOwner = new NexusRequirementSnapshotOwner(
@@ -145,7 +150,10 @@ public sealed class NexusRequirementSyncService :
         var dismissals = await dismissalsTask.ConfigureAwait(false);
 
         var forwardPrepared = Prepare(forward?.Snapshot?.Edges, forward, isForward: true, dismissals, queriedMod);
-        var reversePrepared = Prepare(incomingForwardEdges, record: null, isForward: false, dismissals, queriedMod);
+        var accountIncoming = _accountForward.LoadIncoming(queriedMod);
+        var reversePrepared = Prepare(
+            incomingForwardEdges.Concat(accountIncoming.Select(item => item.Edge)).ToArray(),
+            record: null, isForward: false, dismissals, queriedMod);
         var identities = forwardPrepared.Relations
             .Concat(reversePrepared.Relations)
             .Where(item => item.Identity is not null)
@@ -161,7 +169,7 @@ public sealed class NexusRequirementSyncService :
 
         var relations = new NexusRequirementRelations(
             Project(forwardPrepared, states, isForward: true, isSourceAmbiguous: isAmbiguous),
-            Project(reversePrepared, states, isForward: false));
+            Project(reversePrepared, states, isForward: false, accountIncoming: accountIncoming));
 
         return relations;
     }
@@ -225,6 +233,7 @@ public sealed class NexusRequirementSyncService :
         NexusModIdentity queriedMod,
         CancellationToken cancellationToken)
     {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         await EnsureStoreReadyAsync(queriedMod, cancellationToken)
             .ConfigureAwait(false);
         var attemptedAt = _utcNow();
@@ -276,20 +285,59 @@ public sealed class NexusRequirementSyncService :
                 .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (owner.Traversal == NexusRequirementTraversal.ForwardRequirements &&
-            query.LegacyModRequirementsEnabled == false &&
-            _modernClient != null)
+        NexusModernRequirementResult? modernResult = null;
+        if (owner.Traversal == NexusRequirementTraversal.ForwardRequirements)
         {
-            var modernResult = await _modernClient.GetModernRequirementsAsync(owner.QueriedMod, cancellationToken).ConfigureAwait(false);
+            if (query.LegacyModRequirementsEnabled == false && _modernClient is not null)
+                modernResult = await _modernClient.GetModernRequirementsAsync(owner.QueriedMod, cancellationToken).ConfigureAwait(false);
+            else if (!query.IsComplete && _modernClient is NexusV3RequirementClient authorized)
+                modernResult = await authorized.TryGetProtectedRequirementsAsync(owner.QueriedMod, cancellationToken).ConfigureAwait(false);
+        }
+        if (modernResult is not null)
+        {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (modernResult.Outcome == NexusModernRequirementOutcome.Complete && modernResult.Snapshot != null)
+            if (modernResult.IsAccountScoped)
+            {
+                if (modernResult.Outcome == NexusModernRequirementOutcome.AmbiguousSource ||
+                    modernResult.Failure?.StatusCode is System.Net.HttpStatusCode.Unauthorized or
+                        System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.UnavailableForLegalReasons)
+                    _accountForward.Remove(owner.QueriedMod);
+                if (modernResult.Outcome == NexusModernRequirementOutcome.AmbiguousSource)
+                    return new(owner, NexusRequirementTraversalOutcome.Complete, null, IsSourceAmbiguous: true)
+                        { IsAccountScoped = true };
+                if (modernResult.Outcome != NexusModernRequirementOutcome.Complete ||
+                    modernResult.Snapshot?.Owner != owner || modernResult.AccountSession is not { } session)
+                    return new(owner, NexusRequirementTraversalOutcome.Failed, modernResult.Failure ??
+                        new(NexusRequirementFailureKind.MalformedIdentity, "Nexus file requirement identity was not confirmed."))
+                        { IsAccountScoped = true };
+
+                // An authorized 200 need not describe a complete public graph. Never publish
+                // these observations to Catalog or clear global dismissals from them.
+                using var scoped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session, modernResult.ProtectedAccess);
+                var enriched = await EnrichAdultContentAsync(modernResult.Snapshot, scoped.Token)
+                    .ConfigureAwait(false);
+                var projected = await ProjectAccountForwardAsync(enriched, scoped.Token)
+                    .ConfigureAwait(false);
+                scoped.Token.ThrowIfCancellationRequested();
+                _accountForward.Replace(enriched, session, modernResult.ProtectedAccess);
+                return new(owner, NexusRequirementTraversalOutcome.Complete, null)
+                {
+                    AccountForward = projected,
+                    AccountSession = session,
+                    IsAccountScoped = true,
+                    ProtectedAccess = modernResult.ProtectedAccess
+                };
+            }
+
+            if (modernResult.Outcome == NexusModernRequirementOutcome.Complete && modernResult.Snapshot?.Owner == owner)
             {
                 var enrichedSnapshot = await EnrichAdultContentAsync(
                     modernResult.Snapshot,
                     cancellationToken).ConfigureAwait(false);
                 lock (_ambiguousMods) { _ambiguousMods.Remove(owner.QueriedMod); }
                 await _store.SaveCompleteSnapshotAsync(enrichedSnapshot, attemptedAt, cancellationToken).ConfigureAwait(false);
+                _accountForward.Remove(owner.QueriedMod);
                 var freshKeys = enrichedSnapshot.Edges
                     .Where(edge => edge.CanonicalKey.HasValue)
                     .Select(edge => edge.CanonicalKey!.Value)
@@ -320,6 +368,8 @@ public sealed class NexusRequirementSyncService :
                 enrichedSnapshot,
                 attemptedAt,
                 cancellationToken).ConfigureAwait(false);
+            if (owner.Traversal == NexusRequirementTraversal.ForwardRequirements)
+                _accountForward.Remove(owner.QueriedMod);
             var freshKeys = enrichedSnapshot.Edges
                 .Where(edge => edge.CanonicalKey.HasValue)
                 .Select(edge => edge.CanonicalKey!.Value)
@@ -345,6 +395,18 @@ public sealed class NexusRequirementSyncService :
             attemptedAt,
             cancellationToken).ConfigureAwait(false);
         return new(owner, NexusRequirementTraversalOutcome.Failed, failure, []);
+    }
+
+    private async Task<NexusRequirementTraversalProjection> ProjectAccountForwardAsync(
+        NexusRequirementSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        var queriedMod = snapshot.Owner.QueriedMod;
+        var dismissals = await _store.LoadDismissalsForModAsync(queriedMod, cancellationToken).ConfigureAwait(false);
+        var relations = Prepare(snapshot.Edges, record: null, isForward: true, dismissals, queriedMod);
+        var identities = relations.Relations.Where(row => row.Identity is not null)
+            .Select(row => row.Identity!.Value).Distinct().ToArray();
+        var states = await _availability.ResolveManyAsync(identities, cancellationToken).ConfigureAwait(false);
+        return Project(relations, states, isForward: true);
     }
 
     private async Task<NexusRequirementSyncResult> AwaitOperationAsync(
@@ -452,8 +514,10 @@ public sealed class NexusRequirementSyncService :
         PreparedProjection prepared,
         IReadOnlyDictionary<NexusModIdentity, NexusRequirementLocalState> states,
         bool isForward,
-        bool isSourceAmbiguous = false)
+        bool isSourceAmbiguous = false,
+        IReadOnlyList<NexusAccountForwardObservations.Incoming>? accountIncoming = null)
     {
+        var accountBySource = accountIncoming?.ToDictionary(item => item.Edge.Source);
         var relations = new List<NexusRequirementProjectedEdge>();
         foreach (var item in prepared.Relations)
         {
@@ -467,10 +531,11 @@ public sealed class NexusRequirementSyncService :
                     continue;
                 }
 
-                relations.Add(new(
-                    item.Edge,
-                    state,
-                    _adultContentPolicy.Evaluate(item.Edge, isForward)));
+                var row = new NexusRequirementProjectedEdge(item.Edge, state, _adultContentPolicy.Evaluate(item.Edge, isForward));
+                if (isForward)
+                    relations.Add(row);
+                else if (_accountForward.ProjectReverseRow(row, accountBySource?.GetValueOrDefault(identity), DisplayApi) is { } incoming)
+                    relations.Add(incoming);
             }
             else if (isForward)
             {
@@ -539,12 +604,19 @@ public sealed class NexusRequirementSyncService :
             }
             return edge with
             {
-                SourceAdultContent = sourceClassification,
-                TargetAdultContent = targetClassification
+                SourceAdultContent = MergeClassification(edge.SourceAdultContent, sourceClassification),
+                TargetAdultContent = MergeClassification(edge.TargetAdultContent, targetClassification)
             };
         });
         return new NexusRequirementSnapshot(snapshot.Owner, enriched);
     }
+
+    private static NexusAdultContentClassification MergeClassification(
+        NexusAdultContentClassification discovery, NexusAdultContentClassification enrichment) =>
+        discovery == NexusAdultContentClassification.Adult || enrichment == NexusAdultContentClassification.Adult
+            ? NexusAdultContentClassification.Adult
+            : discovery == NexusAdultContentClassification.NonAdult || enrichment == NexusAdultContentClassification.NonAdult
+                ? NexusAdultContentClassification.NonAdult : NexusAdultContentClassification.Unknown;
 
     private sealed class InFlightRefresh
     {

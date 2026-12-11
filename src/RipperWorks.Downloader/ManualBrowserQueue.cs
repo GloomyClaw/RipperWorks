@@ -27,6 +27,8 @@ public sealed class ManualBrowserQueue(
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IReadOnlyList<DownloaderEntry> _entries = [];
     private int _index;
+    private long _generation;
+    private long CurrentGeneration => Interlocked.Read(ref _generation);
 
     public ManualBrowserItem? Current { get; private set; }
     public ManualBrowserState State { get; private set; } =
@@ -35,6 +37,8 @@ public sealed class ManualBrowserQueue(
     public bool IsActive => Current is not null;
 
     public event EventHandler? Changed;
+
+    internal NexusFreeDownloadTrace? FreeDownloadTrace { get; init; }
 
     public async Task<IReadOnlyList<DownloaderEntry>>
         SnapshotPendingAsync(
@@ -135,36 +139,35 @@ public sealed class ManualBrowserQueue(
     public Task HandleNxmAsync(
         string value,
         CancellationToken cancellationToken = default) =>
+        Current is { } current
+            ? HandleNxmAsync(current.Entry.Id, value, cancellationToken)
+            : Task.CompletedTask;
+
+    internal Task HandleNxmAsync(
+        Guid expectedEntryId,
+        string value,
+        CancellationToken cancellationToken = default) =>
         CompleteCurrentAsync(
+            expectedEntryId,
             entry => downloads.ProcessNxmForEntryAsync(
                 entry.Id,
                 value,
                 cancellationToken),
             cancellationToken);
 
-    public Task HandleDirectAsync(
-        Uri downloadUri,
-        CancellationToken cancellationToken = default) =>
-        CompleteCurrentAsync(
-            entry => downloads.QueueDirectForEntryAsync(
-                entry.Id,
-                downloadUri,
-                cancellationToken),
-            cancellationToken);
-
     public async Task SkipAsync(
         CancellationToken cancellationToken = default)
     {
+        var expectedEntryId = Current?.Entry.Id;
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (Current is null)
+            if (Current is null || Current.Entry.Id != expectedEntryId)
                 return;
-            Current.Entry.Status =
-                DownloaderStatus.ManualActionRequired;
-            await repository.SaveEntryAsync(
-                Current.Entry,
-                cancellationToken);
+            var generation = CurrentGeneration;
+            await SetSkippedStateAsync(Current.Entry, DownloaderStatus.ManualActionRequired, cancellationToken);
+            if (generation != CurrentGeneration)
+                return;
             State = ManualBrowserState.ManualActionRequired;
             Changed?.Invoke(this, EventArgs.Empty);
             _index++;
@@ -188,10 +191,10 @@ public sealed class ManualBrowserQueue(
                 .FirstOrDefault(pair => pair.entry.Id == entryId);
             if (position.entry is null || position.index < _index)
                 return;
-            position.entry.Status = DownloaderStatus.Canceled;
-            await repository.SaveEntryAsync(
-                position.entry,
-                cancellationToken);
+            var generation = CurrentGeneration;
+            await SetSkippedStateAsync(position.entry, DownloaderStatus.Canceled, cancellationToken);
+            if (generation != CurrentGeneration)
+                return;
             var values = _entries.ToList();
             values.RemoveAt(position.index);
             _entries = values;
@@ -208,6 +211,7 @@ public sealed class ManualBrowserQueue(
 
     public void Stop()
     {
+        Interlocked.Increment(ref _generation);
         _entries = [];
         _index = 0;
         Current = null;
@@ -217,20 +221,24 @@ public sealed class ManualBrowserQueue(
     }
 
     private async Task CompleteCurrentAsync(
+        Guid expectedEntryId,
         Func<DownloaderEntry, Task<DownloaderEntry>> operation,
         CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (Current is null)
-                return;
+            if (Current is not { } current || current.Entry.Id != expectedEntryId)
+            {
+                FreeDownloadTrace?.Record(NexusFreeDownloadStage.PlannedEntryNoLongerCurrent);
+                throw new InvalidOperationException("The planned Nexus download is no longer current.");
+            }
             try
             {
                 State = ManualBrowserState.FileDetected;
                 Error = string.Empty;
                 Changed?.Invoke(this, EventArgs.Empty);
-                await operation(Current.Entry);
+                await operation(current.Entry);
                 State = ManualBrowserState.Queued;
                 Changed?.Invoke(this, EventArgs.Empty);
                 _index++;
@@ -252,6 +260,7 @@ public sealed class ManualBrowserQueue(
 
     private void SetCurrent()
     {
+        Interlocked.Increment(ref _generation);
         if (_index >= _entries.Count)
         {
             Current = null;
@@ -272,20 +281,25 @@ public sealed class ManualBrowserQueue(
 
     private static Uri GetPageUri(DownloaderEntry entry)
     {
-        if (DownloaderLinkParser.TryParseNexusPage(
-                entry.Url,
-                out _) &&
-            Uri.TryCreate(entry.Url, UriKind.Absolute, out var page))
-        {
-            return DownloaderLinkParser.BuildNexusFilesPageUri(page);
-        }
-        if (entry.NexusModId is { } modId)
-        {
-            return DownloaderLinkParser.BuildNexusFilesPageUri(
-                new Uri(
-                    $"https://www.nexusmods.com/{entry.GameDomain}/mods/{modId}"));
-        }
-        throw new InvalidOperationException(
-            "A Nexus page URL is required for manual file selection.");
+        var target = NexusDownloadCoordinator.PlannedTarget(entry) ??
+            throw new InvalidOperationException("A Nexus page URL is required for manual file selection.");
+        if (!target.GameDomain.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+            throw new InvalidOperationException("Invalid Nexus game domain.");
+        var page = FormattableString.Invariant(
+            $"https://www.nexusmods.com/{Uri.EscapeDataString(target.GameDomain)}/mods/{target.ModId}?tab=files");
+        // The provider's public manager confirmation page opts into NXM with nmm=1.
+        // file_id alone selects a file, not the delivery mode.
+        return new Uri(target.FileId is > 0
+            ? page + FormattableString.Invariant($"&file_id={target.FileId.Value}&nmm=1")
+            : page);
+    }
+
+    private async Task SetSkippedStateAsync(DownloaderEntry entry, DownloaderStatus status, CancellationToken cancellationToken)
+    {
+        if (await repository.LoadEntryAsync(entry.Id, cancellationToken) is not { } persisted ||
+            persisted.Status == DownloaderStatus.Downloaded || PublicationStatusPolicy.IsPending(persisted.Status))
+            return;
+        persisted.Status = status;
+        await repository.SaveEntryAsync(persisted, cancellationToken);
     }
 }

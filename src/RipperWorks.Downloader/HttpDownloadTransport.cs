@@ -7,38 +7,50 @@ namespace RipperWorks.Downloader;
 public sealed class HttpDownloadTransport(HttpClient client)
     : IDownloadTransport
 {
+    internal HttpClient? SignedTransferClient { get; init; }
+
     public async Task<DownloadTransportResponse> OpenReadAsync(
         Uri uri,
         long offset,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await OpenCoreAsync(client, uri, offset, cancellationToken).ConfigureAwait(false);
+
+    internal Task<DownloadTransportResponse> OpenSignedReadAsync(Uri uri, long offset, CancellationToken cancellationToken)
+    {
+        if (!NexusReadResponse.IsValidDownloadUri(uri) || SignedTransferClient is null ||
+            SignedTransferClient.DefaultRequestHeaders.Authorization is not null)
+            throw new IOException("The temporary Nexus download transport is unavailable.");
+        return OpenCoreAsync(SignedTransferClient, uri, offset, cancellationToken);
+    }
+
+    private static async Task<DownloadTransportResponse> OpenCoreAsync(HttpClient transport,
+        Uri uri, long offset, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         if (offset > 0)
             request.Headers.Range = new RangeHeaderValue(offset, null);
-        var response = await client.SendAsync(
+        var response = await transport.SendAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var rangeAccepted =
-            response.StatusCode == HttpStatusCode.PartialContent;
-        var total = response.Content.Headers.ContentRange?.Length ??
-            (response.Content.Headers.ContentLength is { } length
-                ? length + (rangeAccepted ? offset : 0)
-                : null);
-        var stream = await response.Content.ReadAsStreamAsync(
-            cancellationToken).ConfigureAwait(false);
-        var responseFileName =
-            response.Content.Headers.ContentDisposition?.FileNameStar ??
-            response.Content.Headers.ContentDisposition?.FileName;
-        responseFileName = responseFileName?
-            .Trim()
-            .Trim('"');
-        return new(
-            new ResponseOwnedStream(stream, response),
-            total,
-            rangeAccepted,
-            responseFileName);
+        try
+        {
+            response.EnsureSuccessStatusCode();
+            var rangeAccepted = response.StatusCode == HttpStatusCode.PartialContent;
+            var total = response.Content.Headers.ContentRange?.Length ??
+                (response.Content.Headers.ContentLength is { } length
+                    ? length + (rangeAccepted ? offset : 0)
+                    : null);
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var name = response.Content.Headers.ContentDisposition?.FileNameStar ??
+                response.Content.Headers.ContentDisposition?.FileName;
+            return new(new ResponseOwnedStream(stream, response), total, rangeAccepted, name?.Trim().Trim('"'));
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
     }
 
     private sealed class ResponseOwnedStream(

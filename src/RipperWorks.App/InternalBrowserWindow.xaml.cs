@@ -3,6 +3,7 @@ using System.Windows;
 using Microsoft.Web.WebView2.Core;
 using RipperWorks.App.Services;
 using RipperWorks.App.ViewModels;
+using RipperWorks.Core;
 using RipperWorks.Downloader;
 
 namespace RipperWorks.App;
@@ -56,6 +57,9 @@ public partial class InternalBrowserWindow : Window
     private readonly InternalBrowserWindowViewModel _viewModel = new();
     private ManualBrowserQueue? _queue;
     private LocalizationService? _localization;
+    private Guid? _navigatedEntryId;
+    private Uri? _navigatedPage;
+    private Guid? _blockedBrowserDownloadEntryId;
     private bool _allowClose;
 
     public InternalBrowserWindow()
@@ -90,6 +94,12 @@ public partial class InternalBrowserWindow : Window
     {
         if (_queue is not null)
             _queue.Changed -= Queue_OnChanged;
+        if (!ReferenceEquals(_queue, queue))
+        {
+            _navigatedEntryId = null;
+            _navigatedPage = null;
+            _blockedBrowserDownloadEntryId = null;
+        }
         _queue = queue;
         _localization = localization;
         queue.Changed += Queue_OnChanged;
@@ -157,27 +167,18 @@ public partial class InternalBrowserWindow : Window
         }
     }
 
-    private async void OnDownloadStarting(
+    private void OnDownloadStarting(
         object? sender,
         CoreWebView2DownloadStartingEventArgs e)
     {
+        // A direct browser transfer is never an NXM grant. Cancel without opening
+        // a deferral, allocating a destination, or handing a URL to Downloads.
         e.Cancel = true;
-        if (_queue is null ||
-            !Uri.TryCreate(
-                e.DownloadOperation.Uri,
-                UriKind.Absolute,
-                out var uri))
-        {
-            return;
-        }
-        try
-        {
-            await _queue.HandleDirectAsync(uri);
-        }
-        catch
-        {
-            Render();
-        }
+        e.Handled = true;
+        _queue?.FreeDownloadTrace?.Record(NexusFreeDownloadStage.WebViewDownloadEvent);
+        _queue?.FreeDownloadTrace?.Record(NexusFreeDownloadStage.WebViewDirectCanceled);
+        _blockedBrowserDownloadEntryId = _queue?.Current?.Entry.Id;
+        _viewModel.StatusText = L("BrowserManualDownloadUnsupported");
     }
 
     private void OnProcessFailed(
@@ -188,10 +189,16 @@ public partial class InternalBrowserWindow : Window
             $"{L("BrowserError")}: {e.ProcessFailedKind}";
     }
 
-    private async Task HandleNxmOnceAsync(string value)
+    internal async Task HandleNxmOnceAsync(string value)
     {
-        if (_queue is null)
+        if (_queue is not { } queue || !IsNxm(value))
             return;
+        queue.FreeDownloadTrace?.Record(NexusFreeDownloadStage.WebViewNxmEvent);
+        if (queue.Current is not { } current)
+        {
+            queue.FreeDownloadTrace?.Record(NexusFreeDownloadStage.PlannedEntryNoLongerCurrent);
+            return;
+        }
         var now = DateTimeOffset.UtcNow;
         foreach (var stale in _recentNxm
                      .Where(pair =>
@@ -204,9 +211,10 @@ public partial class InternalBrowserWindow : Window
         if (_recentNxm.ContainsKey(value))
             return;
         _recentNxm[value] = now;
+        _blockedBrowserDownloadEntryId = null;
         try
         {
-            await _queue.HandleNxmAsync(value);
+            await queue.HandleNxmAsync(current.Entry.Id, value);
         }
         catch
         {
@@ -245,24 +253,25 @@ public partial class InternalBrowserWindow : Window
                 current.Total);
         _viewModel.StatusText = _queue is null
             ? string.Empty
-            : _queue.State == ManualBrowserState.Error
-                ? $"{L("BrowserError")}: {_queue.Error}"
-                : L($"BrowserState{_queue.State}");
+            : current is not null && _blockedBrowserDownloadEntryId == current.Entry.Id
+                ? L("BrowserManualDownloadUnsupported")
+                : _queue.State == ManualBrowserState.Error
+                    ? $"{L("BrowserError")}: {_queue.Error}"
+                    : L($"BrowserState{_queue.State}");
         _viewModel.Refresh();
     }
 
     private void NavigateCurrent()
     {
-        var uri = _queue?.Current?.PageUri;
-        if (uri is not null &&
-            Browser.CoreWebView2 is not null &&
-            !string.Equals(
-                Browser.Source?.AbsoluteUri,
-                uri.AbsoluteUri,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            Browser.CoreWebView2.Navigate(uri.AbsoluteUri);
-        }
+        var current = _queue?.Current;
+        if (current is null || Browser.CoreWebView2 is not { } core ||
+            (_navigatedEntryId == current.Entry.Id && _navigatedPage == current.PageUri))
+            return;
+        // Intermediate status notifications must not interrupt the website's Free confirmation page.
+        _navigatedEntryId = current.Entry.Id;
+        _navigatedPage = current.PageUri;
+        if (Browser.Source != current.PageUri)
+            core.Navigate(current.PageUri.AbsoluteUri);
     }
 
     private void Back_Click(object sender, RoutedEventArgs e)
@@ -283,8 +292,7 @@ public partial class InternalBrowserWindow : Window
             await _queue.SkipAsync();
     }
 
-    private void Reload_Click(object sender, RoutedEventArgs e) =>
-        Browser.Reload();
+    private void Reload_Click(object sender, RoutedEventArgs e) => Browser.Reload();
 
     private void Stop_Click(object sender, RoutedEventArgs e)
     {

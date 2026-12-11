@@ -42,6 +42,7 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
     }
 
     public string Name => "Settings";
+    internal NexusOAuthSession? NexusSession { get; init; }
     public RipperWorksSettings CurrentSettings =>
         Require(_session).Current;
     public LocalizationService Localization => Require(_localization);
@@ -80,8 +81,14 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
                     "ObsoleteNexusCredentialCleanup",
                     new IOException(failure));
             }
-            _httpClient = new HttpClient();
-            _nexusApi = new NexusApiClient(_httpClient);
+            _httpClient = NexusSession is not null ? NexusOAuthEndpoint.CreateClient() : new HttpClient();
+            _nexusApi = NexusSession is { } session
+                ? new NexusApiClient(new NexusAuthorizedReadTransport(_httpClient, async ct =>
+                {
+                    var lease = await session.GetBearerAsync(ct).ConfigureAwait(false);
+                    return lease is null ? null : new NexusApiAuthorization(lease.Value, lease.Cancellation, lease.Subject);
+                }))
+                : new NexusApiClient(_httpClient);
             _presentation = new SettingsViewModel(
                 _session,
                 _localization,
@@ -95,6 +102,8 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
                 Environment.ProcessPath,
                 _gameMaintenance,
                 _managedStateProvider);
+            if (NexusSession is { } nexusSession)
+                _presentation.AttachNexusAccount(new NexusAccountPresentation(nexusSession, _localization));
             await _presentation.InitializeDownloaderSettingsAsync();
             _started = true;
         }
@@ -114,6 +123,7 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
         _started = false;
         _presentation?.Dispose();
         _theme?.Stop();
+        _nexusApi?.ResetDisplayAccess();
         return Task.CompletedTask;
     }
 

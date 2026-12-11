@@ -370,6 +370,8 @@ public partial class NexusBrowserView : UserControl, IDisposable
 
         if (ViewModel is not null)
         {
+            if (!cancel)
+                ViewModel.InvalidateSameDocument(e.Uri);
             ViewModel.IsLoading = !cancel;
         }
     }
@@ -415,6 +417,9 @@ public partial class NexusBrowserView : UserControl, IDisposable
         CoreWebView2DownloadStartingEventArgs e)
     {
         e.Cancel = EvaluateDownloadStarting();
+        e.Handled = true;
+        if (DataContext is NexusBrowserViewModel vm)
+            vm.Panel.ReportBrowserDownloadBlocked();
     }
 
     private void Core_OnLaunchingExternalUriScheme(

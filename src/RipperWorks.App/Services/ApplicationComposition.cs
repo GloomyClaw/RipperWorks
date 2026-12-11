@@ -52,15 +52,22 @@ public static class ApplicationComposition
         var gameMaintenance = new RipperWorks.GameMaintenance.GameMaintenanceService(
             processAdapter,
             managedStateProvider);
+        var nexusSession = new NexusOAuthSession(
+            new NexusOAuthEndpoint(NexusOAuthEndpoint.CreateClient(), NexusClientIdentity.ApplyHeaders,
+                TimeSpan.FromSeconds(15)),
+            new NexusOAuthTokenStore(paths.DataRoot), TimeProvider.System);
         ISettingsModuleBoundary settings =
-            new SettingsModuleHost(paths, gameOperations, logger, gameMaintenance, managedStateProvider);
+            new SettingsModuleHost(paths, gameOperations, logger, gameMaintenance, managedStateProvider)
+            {
+                NexusSession = nexusSession
+            };
         IDownloadsModuleBoundary? downloadsRef = null;
         INexusRequirementModuleBoundary nexusRequirements =
             new NexusRequirementModuleHost(
                 paths.CatalogDatabasePath,
                 organizerRepository,
                 downloaderRepository,
-                () => downloadsRef);
+                () => downloadsRef) { AuthorizedApi = () => settings.NexusApi as NexusApiClient };
         ILibraryModuleBoundary library =
             new LibraryModuleHost(
                 paths,
@@ -84,6 +91,7 @@ public static class ApplicationComposition
         IApplicationModule[] modules =
         [
             gameOperations,
+            nexusSession,
             settings,
             nexusRequirements,
             library,
@@ -101,6 +109,8 @@ public static class ApplicationComposition
             frameworkStateProvider: organizerRepository,
             shortlistStore: shortlistStore,
             localStateService: localStateService,
-            nexusRequirements: nexusRequirements);
+            nexusRequirements: nexusRequirements,
+            nexusSession: nexusSession,
+            preparePrimary: paths.EnsureCreated);
     }
 }

@@ -26,6 +26,10 @@ public sealed record NexusRequirementTraversalSyncResult(
     public IReadOnlyList<NexusRequirementCanonicalKey> FreshCanonicalKeys { get; init; } =
         FreshCanonicalKeys ?? [];
     public bool IsSourceAmbiguous { get; init; } = IsSourceAmbiguous;
+    internal NexusRequirementTraversalProjection? AccountForward { get; init; }
+    internal CancellationToken AccountSession { get; init; }
+    internal bool IsAccountScoped { get; init; }
+    internal CancellationToken ProtectedAccess { get; init; }
 }
 
 public sealed record NexusRequirementSyncResult(
@@ -50,7 +54,11 @@ public sealed record NexusRequirementLocalState(
 public sealed record NexusRequirementProjectedEdge(
     NexusModRequirementEdge Edge,
     NexusRequirementLocalState LocalState,
-    NexusAdultContentAccess ContentAccess = NexusAdultContentAccess.Normal);
+    NexusAdultContentAccess ContentAccess = NexusAdultContentAccess.Normal)
+{
+    internal NexusAccountForwardObservations.Scope? ReverseAuthorization { get; init; }
+    internal NexusModDisplaySnapshot? ReverseAdultDisplay { get; init; }
+}
 
 public sealed record NexusRequirementTraversalProjection(
     NexusRequirementSnapshotRecord? State,

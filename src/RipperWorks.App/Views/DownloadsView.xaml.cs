@@ -10,9 +10,43 @@ namespace RipperWorks.App.Views;
 
 public partial class DownloadsView : UserControl
 {
+    private readonly Dictionary<DataGridRow, NexusDownloadRowDisplay> _rowDisplays = [];
+    private readonly SemaphoreSlim _displayReads = new(4);
+
     public DownloadsView()
     {
         InitializeComponent();
+        IsVisibleChanged += (_, _) => RefreshRowVisibility();
+    }
+
+    private void DownloadsGrid_OnLoadingRow(object sender, DataGridRowEventArgs e)
+    {
+        DownloadsGrid_OnUnloadingRow(sender, e);
+        if (e.Row.Item is not DownloaderEntry entry)
+            return;
+        var display = new NexusDownloadRowDisplay(entry);
+        _rowDisplays.Add(e.Row, display);
+        e.Row.Tag = display;
+        if (IsVisible)
+            display.Activate((DataContext as DownloadsViewModel)?.NexusDisplayApi, _displayReads);
+    }
+
+    private void DownloadsGrid_OnUnloadingRow(object sender, DataGridRowEventArgs e)
+    {
+        if (_rowDisplays.Remove(e.Row, out var display))
+            display.Dispose();
+        e.Row.Tag = null;
+    }
+
+    private void RefreshRowVisibility()
+    {
+        foreach (var display in _rowDisplays.Values)
+        {
+            if (IsVisible)
+                display.Activate((DataContext as DownloadsViewModel)?.NexusDisplayApi, _displayReads);
+            else
+                display.Deactivate();
+        }
     }
 
     private async void DownloadsGrid_OnMouseDoubleClick(

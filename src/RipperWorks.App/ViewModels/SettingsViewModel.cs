@@ -21,6 +21,7 @@ public sealed class SettingsViewModel :
     private readonly SettingsNxmProtocolController _nxmProtocol;
     private readonly SynchronizationContext? _uiContext;
     private SettingsGameProfileController _game = null!;
+    private NexusAccountPresentation? _nexusAccount;
     private string _cyberpunk2077Root;
     private string _libraryRoot;
     private string _downloaderTempRoot;
@@ -133,6 +134,13 @@ public sealed class SettingsViewModel :
         private set => SetProperty(ref _currentGameProfile, value);
     }
     public LocalizationService Localization => _localization;
+    public object? NexusAccount => _nexusAccount;
+    internal void AttachNexusAccount(NexusAccountPresentation account)
+    {
+        _nexusAccount?.Dispose();
+        _nexusAccount = account;
+        OnPropertyChanged(nameof(NexusAccount));
+    }
 
     public string Cyberpunk2077Root
     {
@@ -410,6 +418,7 @@ public sealed class SettingsViewModel :
         _disposed = true;
         _localization.LanguageChanged -= Localization_OnLanguageChanged;
         _session.SnapshotChanged -= OnSessionSnapshotChanged;
+        _nexusAccount?.Dispose();
         SettingsSaved = null;
     }
 

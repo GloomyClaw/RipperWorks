@@ -17,6 +17,7 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
     private readonly StartupExceptionLogger _logger;
     private readonly INexusRequirementRefreshService? _nexusRequirements;
     private HttpClient? _downloadHttpClient;
+    private HttpClient? _signedTransferClient;
     private DownloadsViewModel? _presentation;
     private bool _started;
     private bool _stopped;
@@ -53,12 +54,12 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
         await _repository.InitializeAsync(cancellationToken);
         _ = await _repository.LoadEntriesAsync(cancellationToken);
         _downloadHttpClient = new HttpClient();
-        DownloaderTechnicalLog downloadLog =
-            (stage, entry, exception) =>
-                TryLogDownloaderStage(
-                    stage,
-                    entry,
-                    exception);
+        _signedTransferClient = new HttpClient(new SocketsHttpHandler
+        {
+            UseCookies = false, AllowAutoRedirect = false, Credentials = null,
+            DefaultProxyCredentials = null, ActivityHeadersPropagator = null
+        });
+        DownloaderTechnicalLog downloadLog = TryLogDownloaderStage;
         var publisher = new DownloadArchivePublisher(
             _repository,
             _paths.CatalogDatabasePath,
@@ -69,7 +70,7 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
                 cancellationToken);
         var queue = new DownloadQueue(
             _repository,
-            new HttpDownloadTransport(_downloadHttpClient),
+            new HttpDownloadTransport(_downloadHttpClient) { SignedTransferClient = _signedTransferClient },
             publisher,
             () =>
             {
@@ -88,8 +89,7 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
             downloadLog);
         var manualQueue = new ManualBrowserQueue(_repository, nexus);
         var downloaderDialogs = new DownloaderDialogService();
-        var internalBrowser = new InternalBrowserWindowService(
-            _paths.WebView2Directory);
+        var internalBrowser = new InternalBrowserWindowService(_paths.WebView2Directory);
         var archiveStatus = new DownloaderArchiveStatusReconciler(
             _repository,
             new OrganizerLibraryArchiveLookup(_organizerRepository));
@@ -141,11 +141,7 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
         _stopped = true;
         _started = false;
         if (_presentation is not null)
-        {
-            await _presentation.DisposeAsync()
-                .AsTask()
-                .WaitAsync(cancellationToken);
-        }
+            await _presentation.DisposeAsync().AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task HandleExternalArgumentAsync(
@@ -183,6 +179,8 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
         _presentation = null;
         _downloadHttpClient?.Dispose();
         _downloadHttpClient = null;
+        _signedTransferClient?.Dispose();
+        _signedTransferClient = null;
     }
 
     private async Task OnArchivePublishedAsync(DownloaderEntry entry)

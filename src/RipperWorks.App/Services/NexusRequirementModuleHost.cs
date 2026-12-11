@@ -1,6 +1,7 @@
 using System.Net.Http;
 using RipperWorks.Core;
 using RipperWorks.Downloader;
+using RipperWorks.Infrastructure;
 using RipperWorks.Organizer;
 
 namespace RipperWorks.App.Services;
@@ -31,6 +32,7 @@ public sealed class NexusRequirementModuleHost :
     }
 
     public string Name => "NexusRequirements";
+    internal Func<NexusApiClient?>? AuthorizedApi { get; init; }
 
     public Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -41,6 +43,9 @@ public sealed class NexusRequirementModuleHost :
 
         _httpClient = new HttpClient();
         var v3Client = new NexusV3RequirementClient(_httpClient);
+        var displayApi = AuthorizedApi?.Invoke();
+        if (displayApi?.AuthorizedTransport is { } authorized)
+            v3Client = new NexusV3RequirementClient(_httpClient, authorized);
         _service = new NexusRequirementSyncService(
             new NexusGraphQlRequirementClient(_httpClient),
             new NexusRequirementSnapshotStore(_catalogDatabasePath),
@@ -51,7 +56,10 @@ public sealed class NexusRequirementModuleHost :
             downloads: _downloads,
             contentMetadataClient: new NexusModContentMetadataClient(_httpClient),
             adultContentPolicy: new NexusAdultContentAccessPolicy(
-                UnknownNexusAdultContentPermissionProvider.Instance));
+                UnknownNexusAdultContentPermissionProvider.Instance))
+        {
+            DisplayApi = displayApi
+        };
         _started = true;
         return Task.CompletedTask;
     }
@@ -82,6 +90,7 @@ public sealed class NexusRequirementModuleHost :
     public Task StopAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        _service?.StopLocalReverseObservations();
         _stopped = true;
         _started = false;
         return Task.CompletedTask;
@@ -94,6 +103,7 @@ public sealed class NexusRequirementModuleHost :
         _disposed = true;
         _stopped = true;
         _started = false;
+        _service?.StopLocalReverseObservations();
         _service = null;
         _httpClient?.Dispose();
         _httpClient = null;

@@ -208,6 +208,10 @@
                                        FontSize="12"
                                        Margin="0,2,0,4"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding Panel.CurrentModAdultBadgeText}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       Visibility="{Binding Panel.HasCurrentModAdultBadge, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                             <!-- Metadata details (Author, Version, Category) -->
                             <StackPanel Margin="0,0,0,10"
@@ -242,13 +246,32 @@
                                     Padding="6,4"
                                     Margin="0,0,0,8"
                                     BorderThickness="1"
-                                    BorderBrush="{DynamicResource ErrorBrush}"
                                     Background="{DynamicResource SurfaceBrush}"
                                     CornerRadius="3">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Panel.HasContentRestriction}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                                 <TextBlock Text="{Binding Panel.MetadataErrorText}"
-                                           Foreground="{DynamicResource ErrorBrush}"
                                            FontSize="11"
-                                           TextWrapping="Wrap" />
+                                           TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Panel.HasContentRestriction}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </Border>
 
                             <!-- Add / Remove Shortlist Action Button -->
@@ -287,7 +310,9 @@
                                     <!-- Downloader Action for Current Mod -->
                                     <Button Content="{Binding Panel.CurrentModDownloaderActionText}"
                                             Command="{Binding Panel.AddCurrentModToDownloadsCommand}"
-                                            Visibility="{Binding Panel.CanAddToCurrentModDownloads, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            Visibility="{Binding Panel.ShowAddCurrentModToDownloads, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            ToolTip="{Binding Panel.CurrentModDownloadRestriction}"
+                                            ToolTipService.ShowOnDisabled="True"
                                             Margin="0,8,0,0"
                                             Padding="10,5"
                                             FontSize="11"
@@ -319,6 +344,7 @@
 
                                         <TextBlock Grid.Column="0"
                                                    Text="{Binding Panel.ForwardRequirementsHeader}"
+                                                   TextWrapping="Wrap"
                                                    FontWeight="SemiBold"
                                                    FontSize="12"
                                                    VerticalAlignment="Center"
@@ -451,7 +477,7 @@
 
                                                             <Button Content="{Binding DownloaderActionText}"
                                                                     Command="{Binding AddToDownloadsCommand}"
-                                                                    Visibility="{Binding CanAddToDownloads, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                                    Visibility="{Binding ShowAddToDownloads, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                                     Padding="6,3"
                                                                     FontSize="11" />
 
@@ -477,15 +503,9 @@
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Collapsed" />
                                                 <Style.Triggers>
-                                                    <MultiDataTrigger>
-                                                        <MultiDataTrigger.Conditions>
-                                                            <Condition Binding="{Binding Panel.HasAnyRequirements}" Value="False" />
-                                                            <Condition Binding="{Binding Panel.IsRequirementsLoading}" Value="False" />
-                                                            <Condition Binding="{Binding Panel.HasRequirementsError}" Value="False" />
-                                                            <Condition Binding="{Binding Panel.IsRequirementsAmbiguous}" Value="False" />
-                                                        </MultiDataTrigger.Conditions>
+                                                    <DataTrigger Binding="{Binding Panel.HasConfirmedNoRequirements}" Value="True">
                                                         <Setter Property="Visibility" Value="Visible" />
-                                                    </MultiDataTrigger>
+                                                    </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </TextBlock.Style>
@@ -533,7 +553,7 @@
 
                                             <!-- Mod Display Name -->
                                             <TextBlock Grid.Row="0"
-                                                       Text="{Binding DisplayName}"
+                                                       Text="{Binding PresentedName}"
                                                        FontWeight="Bold"
                                                        FontSize="13"
                                                        TextWrapping="Wrap"
@@ -549,15 +569,20 @@
                                             <!-- Author and Version (rendered only when present) -->
                                             <WrapPanel Grid.Row="2"
                                                        Margin="0,0,0,4">
-                                                <TextBlock Text="{Binding Author}"
+                                                <TextBlock Text="{Binding PresentedAuthor}"
                                                            FontSize="11"
                                                            Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           Visibility="{Binding Author, Converter={StaticResource NullToVisibilityConverter}}"
+                                                           Visibility="{Binding PresentedAuthor, Converter={StaticResource NullToVisibilityConverter}}"
                                                            Margin="0,0,8,0" />
-                                                <TextBlock Text="{Binding LastKnownVersion}"
+                                                <TextBlock Text="{Binding PresentedVersion}"
                                                            FontSize="11"
                                                            Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           Visibility="{Binding LastKnownVersion, Converter={StaticResource NullToVisibilityConverter}}" />
+                                                           Visibility="{Binding PresentedVersion, Converter={StaticResource NullToVisibilityConverter}}"
+                                                           Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding PresentedCategory}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           Visibility="{Binding PresentedCategory, Converter={StaticResource NullToVisibilityConverter}}" />
                                             </WrapPanel>
 
                                             <!-- Local State Badge -->

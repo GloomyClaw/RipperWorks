@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using RipperWorks.App.ViewModels;
 using RipperWorks.Core;
+using RipperWorks.Infrastructure;
 using RipperWorks.Organizer;
 
 namespace RipperWorks.App.Services;
@@ -31,6 +32,9 @@ public sealed class ApplicationRuntime : IAsyncDisposable
     private readonly List<IApplicationModule> _startedModules = [];
     private readonly object _disposeSync = new();
     private readonly OwnedLifecycleCleanup _cleanup;
+    private readonly StartupActivationInbox _activations = new();
+    private readonly NexusOAuthSession? _nexusSession;
+    private readonly Action? _preparePrimary;
     private MainWindowViewModel? _mainViewModel;
     private DiagnosticsViewModel? _diagnosticsViewModel;
     private Task<IReadOnlyList<Exception>>? _terminalCleanupTask;
@@ -78,7 +82,9 @@ public sealed class ApplicationRuntime : IAsyncDisposable
         IInstalledFrameworkStateProvider? frameworkStateProvider = null,
         IShortlistStore? shortlistStore = null,
         INexusModLocalStateService? localStateService = null,
-        INexusRequirementModuleBoundary? nexusRequirements = null)
+        INexusRequirementModuleBoundary? nexusRequirements = null,
+        NexusOAuthSession? nexusSession = null,
+        Action? preparePrimary = null)
     {
         _modules = modules?.ToArray()
             ?? throw new ArgumentNullException(nameof(modules));
@@ -97,6 +103,8 @@ public sealed class ApplicationRuntime : IAsyncDisposable
         _library = library;
         _downloads = downloads;
         _nexusRequirements = nexusRequirements;
+        _nexusSession = nexusSession;
+        _preparePrimary = preparePrimary;
         _databasePath = databasePath;
         _logsDirectory = logsDirectory;
         _observeError = observeError ?? ((_, _) => { });
@@ -149,18 +157,20 @@ public sealed class ApplicationRuntime : IAsyncDisposable
             {
                 if (_singleInstance is not null)
                 {
+                    _singleInstance.MessageReceived += SingleInstance_OnMessageReceived;
                     if (!await _singleInstance.StartAsync(
                             argument,
                             startCancellation.Token))
                     {
                         _state = ApplicationRuntimeState.Stopped;
+                        _singleInstance.MessageReceived -= SingleInstance_OnMessageReceived;
+                        _activations.Close();
                         return false;
                     }
                     _singleInstanceStarted = true;
-                    _singleInstance.MessageReceived +=
-                        SingleInstance_OnMessageReceived;
                 }
 
+                _preparePrimary?.Invoke();
                 foreach (var module in _modules)
                 {
                     await module.StartAsync(startCancellation.Token);
@@ -169,12 +179,16 @@ public sealed class ApplicationRuntime : IAsyncDisposable
                 BuildShell();
                 LastStartupDuration = startupTimer.Elapsed;
                 _state = ApplicationRuntimeState.Started;
+                _activations.Release(DispatchActivation);
                 return true;
             }
             catch (Exception startupException)
             {
                 LastStartupDuration = startupTimer.Elapsed;
                 _state = ApplicationRuntimeState.Faulted;
+                _activations.Close();
+                if (!_singleInstanceStarted && _singleInstance is not null)
+                    _singleInstance.MessageReceived -= SingleInstance_OnMessageReceived;
                 var capturedStartup =
                     ExceptionDispatchInfo.Capture(startupException);
                 var deadline = new ShutdownDeadline(_shutdownBudget);
@@ -228,11 +242,25 @@ public sealed class ApplicationRuntime : IAsyncDisposable
         string argument,
         CancellationToken cancellationToken = default)
     {
-        if (_state != ApplicationRuntimeState.Started || _downloads is null)
+        if (_state != ApplicationRuntimeState.Started || _downloads is null ||
+            !DownloaderLinkParser.TryParseNxm(argument, out _))
             return;
         await _downloads.HandleExternalArgumentAsync(
             argument,
             cancellationToken);
+    }
+
+    internal Task<NexusSignInIssue> HandleOAuthCallbackAsync(string argument) =>
+        _state == ApplicationRuntimeState.Started && _nexusSession is not null
+            ? _nexusSession.AcceptCallbackAsync(argument) : Task.FromResult(NexusSignInIssue.NoActiveAttempt);
+
+    internal string ActivationMessage(string key)
+    {
+        var localization = _state == ApplicationRuntimeState.Started && _settings is not null
+            ? _settings.Localization
+            : new LocalizationService(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru"
+                ? SupportedLanguages.Russian : SupportedLanguages.English);
+        return localization.Get(key);
     }
 
     public ValueTask DisposeAsync()
@@ -400,6 +428,7 @@ public sealed class ApplicationRuntime : IAsyncDisposable
             return;
         }
         _singleInstanceStarted = false;
+        _activations.Close();
         _singleInstance.MessageReceived -= SingleInstance_OnMessageReceived;
         var singleInstanceStop = _cleanup.GetSingleInstanceStop(
             () => _singleInstance.StopAsync(CancellationToken.None));
@@ -540,8 +569,14 @@ public sealed class ApplicationRuntime : IAsyncDisposable
         object? sender,
         InstanceMessage message)
     {
-        if (_state == ApplicationRuntimeState.Started)
-            ActivationRequested?.Invoke(this, message);
+        _activations.Deliver(message, DispatchActivation);
+    }
+
+    private void DispatchActivation(InstanceMessage message)
+    {
+        if (_state != ApplicationRuntimeState.Started || ActivationRequested is not { } dispatch)
+            throw new InstanceActivationRejectedException();
+        dispatch(this, message);
     }
 
     private void Observe(string stage, Exception exception)

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Globalization;
 using System.Text.Json;
 using RipperWorks.Core;
 
@@ -30,6 +31,9 @@ public sealed record NexusModernRequirementResult
     public NexusRequirementSnapshot? Snapshot { get; }
     public string? SelectedFileVersionId { get; }
     public NexusRequirementFailure? Failure { get; }
+    internal bool IsAccountScoped { get; init; }
+    internal CancellationToken? AccountSession { get; init; }
+    internal CancellationToken ProtectedAccess { get; init; }
 
     public static NexusModernRequirementResult Complete(
         NexusRequirementSnapshot snapshot,
@@ -38,6 +42,9 @@ public sealed record NexusModernRequirementResult
 
     public static NexusModernRequirementResult Ambiguous(string reason) =>
         new(NexusModernRequirementOutcome.AmbiguousSource, null, null, null);
+
+    internal static NexusModernRequirementResult ProtectedLegacy(NexusRequirementSnapshot snapshot) =>
+        new(NexusModernRequirementOutcome.Complete, snapshot, null, null);
 
     public static NexusModernRequirementResult Failed(NexusRequirementFailure failure) =>
         new(NexusModernRequirementOutcome.Failed, null, null, failure);
@@ -55,6 +62,7 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
     public const string DefaultBaseUrl = "https://api.nexusmods.com/v3";
     private readonly HttpClient _client;
     private readonly string _baseUrl;
+    private readonly NexusAuthorizedReadTransport? _authorized;
 
     public NexusV3RequirementClient(
         HttpClient client,
@@ -63,6 +71,28 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
         ArgumentNullException.ThrowIfNull(client);
         _client = client;
         _baseUrl = baseUrl.TrimEnd('/');
+    }
+
+    internal NexusV3RequirementClient(HttpClient client, NexusAuthorizedReadTransport authorized)
+        : this(client) => _authorized = authorized;
+
+    internal async Task<NexusModernRequirementResult?> TryGetProtectedRequirementsAsync(
+        NexusModIdentity mod, CancellationToken ct)
+    {
+        if (_authorized is null || mod.GameId != NexusAuthorizedReadTransport.GameId)
+            return null;
+        try
+        {
+            var read = await _authorized.BeginAsync(ct).ConfigureAwait(false);
+            if (!read.HasAccount || await NexusApiClient.ReadClassificationAsync(read, mod.ModId, ct).ConfigureAwait(false) !=
+                NexusAdultContentClassification.Adult)
+                return null;
+            var result = await ExecuteQueryAsync(mod, NexusAuthorizedReadTransport.GameDomain, read, ct,
+                knownAdult: true).ConfigureAwait(false);
+            return result with { IsAccountScoped = true, AccountSession = read.SessionCancellation };
+        }
+        catch (NexusAuthenticatedFeatureUnavailableException) { return null; }
+        catch (NexusApiReadException) { return null; }
     }
 
     public async Task<NexusModernRequirementResult> GetModernRequirementsAsync(
@@ -83,21 +113,54 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
                 $"Unsupported game ID {mod.GameId}."));
         }
 
-        return await ExecuteQueryAsync(
-            mod,
-            gameDomain,
-            cancellationToken).ConfigureAwait(false);
+        NexusAuthorizedReadTransport.Operation? read = null;
+        try
+        {
+            if (_authorized is not null)
+                read = await _authorized.BeginAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (NexusAuthenticatedFeatureUnavailableException)
+        {
+            return NexusModernRequirementResult.Failed(new(NexusRequirementFailureKind.Http,
+                "Nexus authorization is required for file requirements.", HttpStatusCode.Unauthorized)) with
+                { IsAccountScoped = true };
+        }
+        catch (NexusApiReadException failure)
+        {
+            return NexusModernRequirementResult.Failed(ReadFailure(failure)) with { IsAccountScoped = true };
+        }
+        var result = await ExecuteQueryAsync(mod, gameDomain, read, cancellationToken).ConfigureAwait(false);
+        return read is null ? result : result with { IsAccountScoped = true, AccountSession = read.SessionCancellation };
     }
 
     private async Task<NexusModernRequirementResult> ExecuteQueryAsync(
         NexusModIdentity mod,
         string gameDomain,
-        CancellationToken cancellationToken)
+        NexusAuthorizedReadTransport.Operation? read,
+        CancellationToken cancellationToken, bool knownAdult = false)
     {
         try
         {
+            if (read is not null && (knownAdult ||
+                await NexusApiClient.ReadClassificationAsync(read, mod.ModId, cancellationToken).ConfigureAwait(false) ==
+                    NexusAdultContentClassification.Adult))
+            {
+                if (!read.HasAccount)
+                    return ProtectedFileRequirementsUnavailable();
+                var access = await NexusProtectedFileAccess.OpenAsync(read, mod.ModId, cancellationToken).ConfigureAwait(false);
+                var selector = await read.ReadAsync(NexusApiRead.GraphFileProbeSelector, mod.ModId, 0, null,
+                    root => NexusReadResponse.FileProbeSelector(root, mod.ModId), cancellationToken).ConfigureAwait(false);
+                if (selector.Classification != NexusAdultContentClassification.Adult || selector.Legacy is null)
+                    return InvalidShape();
+                if (selector.Legacy == true)
+                    return await ReadLegacyAsync(read.ForResource(mod.ModId, access.Revocation), access).ConfigureAwait(false);
+                var source = await access.ReadMainVersionAsync(cancellationToken).ConfigureAwait(false);
+                return await ReadRangesAsync(source.VersionUuid, NexusAdultContentClassification.Adult, access)
+                    .ConfigureAwait(false);
+            }
+
             // Step 1: GET /v3/games/{domain}/mods/{modId}
-            var modRes = await GetV3DocAsync($"/games/{gameDomain}/mods/{mod.ModId}", cancellationToken).ConfigureAwait(false);
+            var modRes = await GetAsync(NexusApiRead.V3Mod, $"/games/{gameDomain}/mods/{mod.ModId}", mod.ModId).ConfigureAwait(false);
             if (modRes.Failure != null) return NexusModernRequirementResult.Failed(modRes.Failure);
             using var modDoc = modRes.Doc;
             if (modDoc == null || !modDoc.RootElement.TryGetProperty("data", out var modData))
@@ -108,9 +171,33 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
             }
 
             var globalModId = modData.GetProperty("id").GetString();
+            if (!NexusAuthorizedReadTransport.ValidOpaqueId(globalModId))
+                return InvalidShape();
+
+            string? requestedVersion = null;
+            string? requestedFile = null;
+            long requestedScoped = 0;
+            if (read is not null)
+            {
+                if (!MatchesMod(modData, mod, gameDomain))
+                    return InvalidShape();
+                if (ReadAdultContent(modData) != NexusAdultContentClassification.NonAdult)
+                    return ProtectedFileRequirementsUnavailable();
+                if (!modData.TryGetProperty("main_file_version", out var main) || main.ValueKind == JsonValueKind.Null)
+                    return NexusModernRequirementResult.Ambiguous("No provider-selected main file version.");
+                requestedVersion = main.GetProperty("id").GetString();
+                if (!NexusAuthorizedReadTransport.ValidOpaqueId(requestedVersion) ||
+                    !TryReadId(main, "game_scoped_id", out requestedScoped))
+                    return InvalidShape();
+                var exact = await read.ReadAsync(NexusApiRead.ScopedVersion, requestedScoped, 0, null,
+                    root => NexusReadResponse.ScopedVersion(root, requestedScoped), cancellationToken).ConfigureAwait(false);
+                if (exact.VersionUuid != requestedVersion)
+                    return InvalidShape();
+                requestedFile = exact.ModFileUuid;
+            }
 
             // Step 2: GET /v3/mods/{globalModId}/files
-            var filesRes = await GetV3DocAsync($"/mods/{globalModId}/files", cancellationToken).ConfigureAwait(false);
+            var filesRes = await GetAsync(NexusApiRead.V3ModFiles, $"/mods/{globalModId}/files", opaque: globalModId).ConfigureAwait(false);
             if (filesRes.Failure != null) return NexusModernRequirementResult.Failed(filesRes.Failure);
             using var filesDoc = filesRes.Doc;
             if (filesDoc == null || !filesDoc.RootElement.TryGetProperty("data", out var filesData))
@@ -121,10 +208,13 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
             }
 
             var modFiles = filesData.GetProperty("mod_files");
+            NexusReadResponse.RequireComplete(filesDoc.RootElement, modFiles.GetArrayLength());
+            NexusReadResponse.RequireComplete(filesData, modFiles.GetArrayLength());
             var activeFiles = new List<JsonElement>();
             foreach (var mf in modFiles.EnumerateArray())
             {
-                if (mf.TryGetProperty("is_active", out var isActive) && isActive.GetBoolean())
+                if (mf.TryGetProperty("is_active", out var isActive) && isActive.GetBoolean() &&
+                    (requestedFile is null || mf.GetProperty("id").GetString() == requestedFile))
                 {
                     activeFiles.Add(mf);
                 }
@@ -140,9 +230,11 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
             }
 
             var activeFileId = activeFiles[0].GetProperty("id").GetString();
+            if (!NexusAuthorizedReadTransport.ValidOpaqueId(activeFileId))
+                return InvalidShape();
 
             // Step 3: GET /v3/mod-files/{activeFileId}/versions
-            var versionsRes = await GetV3DocAsync($"/mod-files/{activeFileId}/versions", cancellationToken).ConfigureAwait(false);
+            var versionsRes = await GetAsync(NexusApiRead.Versions, $"/mod-files/{activeFileId}/versions", opaque: activeFileId).ConfigureAwait(false);
             if (versionsRes.Failure != null) return NexusModernRequirementResult.Failed(versionsRes.Failure);
             using var versionsDoc = versionsRes.Doc;
             if (versionsDoc == null || !versionsDoc.RootElement.TryGetProperty("data", out var versionsData))
@@ -158,10 +250,20 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
             // candidate ONLY when its category explicitly matches one of these four values.
             // Null, missing, unrecognized, or future category values are NOT active.
             var versions = versionsData.GetProperty("versions");
+            NexusReadResponse.RequireComplete(versionsDoc.RootElement, versions.GetArrayLength());
+            NexusReadResponse.RequireComplete(versionsData, versions.GetArrayLength());
             var applicableVersions = new List<JsonElement>();
             foreach (var v in versions.EnumerateArray())
             {
                 var category = v.TryGetProperty("category", out var c) ? c.GetString() : null;
+                if (requestedVersion is not null)
+                {
+                    if (category == "main" && v.GetProperty("id").GetString() == requestedVersion &&
+                        TryReadId(v, "game_scoped_id", out var scoped) && scoped == requestedScoped &&
+                        v.GetProperty("file").GetProperty("id").GetString() == activeFileId)
+                        applicableVersions.Add(v);
+                    continue;
+                }
                 if (string.Equals(category, "main", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(category, "update", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(category, "optional", StringComparison.OrdinalIgnoreCase) ||
@@ -182,15 +284,53 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
 
             var versionId = applicableVersions[0].GetProperty("id").GetString() ??
                 applicableVersions[0].GetProperty("id").GetRawText();
-            if (string.IsNullOrWhiteSpace(versionId))
+            if (!NexusAuthorizedReadTransport.ValidOpaqueId(versionId))
             {
                 return NexusModernRequirementResult.Failed(new(
                     NexusRequirementFailureKind.InvalidJson,
                     "Failed to parse version ID."));
             }
 
+            return await ReadRangesAsync(versionId!, ReadAdultContent(modData), null).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return NexusModernRequirementResult.Failed(new(NexusRequirementFailureKind.Cancelled, "Operation cancelled."));
+        }
+        catch (OperationCanceledException)
+        {
+            return NexusModernRequirementResult.Failed(new(NexusRequirementFailureKind.Cancelled, "Nexus authorization changed."));
+        }
+        catch (NexusApiReadException failure) { return NexusModernRequirementResult.Failed(ReadFailure(failure)); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException)
+        { return InvalidShape(); }
+        catch (Exception)
+        { return NexusModernRequirementResult.Failed(new(NexusRequirementFailureKind.Transport, "Nexus file requirements are unavailable.")); }
+
+        async Task<NexusModernRequirementResult> ReadLegacyAsync(NexusAuthorizedReadTransport.Operation operation,
+            NexusProtectedFileAccess access)
+        {
+            var query = await new NexusGraphQlRequirementClient(_client)
+                .GetProtectedLegacyAsync(mod, operation, cancellationToken).ConfigureAwait(false);
+            if (!query.IsComplete || query.Snapshot is not { } snapshot || query.LegacyModRequirementsEnabled != true)
+                return NexusModernRequirementResult.Failed(query.Failure ??
+                    new(NexusRequirementFailureKind.InvalidJson, "Nexus legacy requirements were not confirmed."));
+            await access.RequireCurrentAsync(cancellationToken).ConfigureAwait(false);
+            return NexusModernRequirementResult.ProtectedLegacy(new(snapshot.Owner, snapshot.Edges.Select(
+                edge => edge with { SourceAdultContent = NexusAdultContentClassification.Adult }))) with
+                { ProtectedAccess = access.Revocation };
+        }
+
+        async Task<NexusModernRequirementResult> ReadRangesAsync(string versionId,
+            NexusAdultContentClassification sourceClassification, NexusProtectedFileAccess? access)
+        {
             // Step 4: GET /v3/mod-file-versions/{versionId}/dependencies/ranges
-            var depRes = await GetV3DocAsync($"/mod-file-versions/{versionId}/dependencies/ranges", cancellationToken).ConfigureAwait(false);
+            var depRes = access is null
+                ? await GetAsync(NexusApiRead.V3DependencyRanges,
+                    $"/mod-file-versions/{versionId}/dependencies/ranges", opaque: versionId).ConfigureAwait(false)
+                : new HttpDocResult(await read!.ForResource(mod.ModId, access.Revocation).ReadAsync(
+                    NexusApiRead.V3DependencyRanges, 0, 0, versionId, root => JsonDocument.Parse(root.GetRawText()),
+                    cancellationToken).ConfigureAwait(false), null);
             if (depRes.Failure != null) return NexusModernRequirementResult.Failed(depRes.Failure);
             using var depDoc = depRes.Doc;
             if (depDoc == null || !depDoc.RootElement.TryGetProperty("dependency_definitions", out var definitions))
@@ -201,17 +341,24 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
             }
 
             var rawCount = definitions.GetArrayLength();
+            NexusReadResponse.RequireComplete(depDoc.RootElement, rawCount);
+            if (access is not null)
+            {
+                _ = NexusProtectedFileResponse.ReadDependencyTargets(depDoc.RootElement, mod.ModId);
+                await access.RequireCurrentAsync(cancellationToken).ConfigureAwait(false);
+            }
 
             if (rawCount == 0)
             {
                 var emptySnapshot = new NexusRequirementSnapshot(
                     new NexusRequirementSnapshotOwner(mod, NexusRequirementTraversal.ForwardRequirements),
                     []);
-                return NexusModernRequirementResult.Complete(emptySnapshot, versionId);
+                return NexusModernRequirementResult.Complete(emptySnapshot, versionId) with { ProtectedAccess = access?.Revocation ?? default };
             }
 
             var edges = new List<NexusModRequirementEdge>();
             var seenLogicalMods = new HashSet<NexusModIdentity>();
+            var observedContent = new Dictionary<NexusModIdentity, NexusAdultContentClassification>();
 
             foreach (var dep in definitions.EnumerateArray())
             {
@@ -288,11 +435,25 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
 
                     var targetIdentity = new NexusModIdentity(targetGameId, targetModId);
                     defTargetMods.Add(targetIdentity);
+                    if (read is not null)
+                    {
+                        if ((targetGameId == NexusAuthorizedReadTransport.GameId &&
+                             !string.Equals(targetDomain, gameDomain, StringComparison.Ordinal)) ||
+                            (targetGameId != NexusAuthorizedReadTransport.GameId &&
+                             string.Equals(targetDomain, gameDomain, StringComparison.OrdinalIgnoreCase)))
+                            return InvalidShape();
+                        var newer = ReadAdultContent(targetMod);
+                        observedContent.TryGetValue(targetIdentity, out var observed);
+                        observedContent[targetIdentity] = observed == NexusAdultContentClassification.Adult
+                            ? observed : newer == NexusAdultContentClassification.Unknown ? observed : newer;
+                    }
 
                     if (resolvedTarget == null)
                     {
                         var targetModName = targetMod.TryGetProperty("name", out var nameElem) ? nameElem.GetString() : null;
-                        var domainForUrl = !string.IsNullOrWhiteSpace(targetDomain)
+                        var domainForUrl = read is not null
+                            ? (targetGameId == NexusAuthorizedReadTransport.GameId ? gameDomain : null)
+                            : !string.IsNullOrWhiteSpace(targetDomain)
                             ? targetDomain
                             : (TryGetGameDomain(targetGameId, out var knownDomain) ? knownDomain : null);
 
@@ -336,18 +497,60 @@ public sealed class NexusV3RequirementClient : INexusModernRequirementClient
 
             var snapshot = new NexusRequirementSnapshot(
                 new NexusRequirementSnapshotOwner(mod, NexusRequirementTraversal.ForwardRequirements),
-                edges);
-            return NexusModernRequirementResult.Complete(snapshot, versionId);
+                read is null ? edges : edges.Select(edge => edge with
+                {
+                    SourceAdultContent = sourceClassification,
+                    TargetAdultContent = observedContent[((NexusModRequirementTarget)edge.Target).Identity]
+                }));
+            return NexusModernRequirementResult.Complete(snapshot, versionId) with { ProtectedAccess = access?.Revocation ?? default };
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        async Task<HttpDocResult> GetAsync(NexusApiRead route, string anonymousPath, long id = 0, string? opaque = null)
         {
-            return NexusModernRequirementResult.Failed(new(NexusRequirementFailureKind.Cancelled, "Operation cancelled."));
-        }
-        catch (Exception ex)
-        {
-            return NexusModernRequirementResult.Failed(new(NexusRequirementFailureKind.Transport, ex.Message));
+            if (read is null)
+                return await GetV3DocAsync(anonymousPath, cancellationToken).ConfigureAwait(false);
+            var document = await read.ReadAsync(route, id, 0, opaque,
+                root => JsonDocument.Parse(root.GetRawText()), cancellationToken).ConfigureAwait(false);
+            return new(document, null);
         }
     }
+
+    private static NexusAdultContentClassification ReadAdultContent(JsonElement mod) =>
+        mod.TryGetProperty("adult_content", out var adult) ? adult.ValueKind switch
+        {
+            JsonValueKind.True => NexusAdultContentClassification.Adult,
+            JsonValueKind.False => NexusAdultContentClassification.NonAdult,
+            _ => NexusAdultContentClassification.Unknown
+        } : NexusAdultContentClassification.Unknown;
+
+    private static bool MatchesMod(JsonElement data, NexusModIdentity mod, string domain)
+    {
+        if (!TryReadId(data, "game_scoped_id", out var modId) || modId != mod.ModId ||
+            !TryReadId(data, "game_id", out var gameId) || gameId != mod.GameId)
+            return false;
+        return !data.TryGetProperty("game", out var game) ||
+            (TryReadId(game, "id", out var nestedId) && nestedId == mod.GameId &&
+             game.GetProperty("domain_name").GetString() == domain);
+    }
+
+    private static bool TryReadId(JsonElement parent, string name, out long id)
+    {
+        id = 0;
+        return parent.TryGetProperty(name, out var value) &&
+            long.TryParse(value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText(),
+                NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
+    }
+
+    private static NexusModernRequirementResult InvalidShape() => NexusModernRequirementResult.Failed(
+        new(NexusRequirementFailureKind.InvalidJson, "Nexus file requirement identity or response could not be verified."));
+
+    private static NexusModernRequirementResult ProtectedFileRequirementsUnavailable() =>
+        NexusModernRequirementResult.Failed(new(NexusRequirementFailureKind.Http,
+            "Protected file requirements need a current account.", HttpStatusCode.Forbidden));
+
+    private static NexusRequirementFailure ReadFailure(NexusApiReadException failure) => new(
+        failure.StatusCode is not null ? NexusRequirementFailureKind.Http :
+        failure.Reason == NexusApiReadFailure.InvalidResponse ? NexusRequirementFailureKind.InvalidJson : NexusRequirementFailureKind.Transport,
+        failure.Message, failure.StatusCode);
 
     private sealed record HttpDocResult(JsonDocument? Doc, NexusRequirementFailure? Failure);
 

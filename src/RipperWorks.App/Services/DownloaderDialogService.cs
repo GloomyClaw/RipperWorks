@@ -81,17 +81,26 @@ public sealed class DownloaderDialogService : IDownloaderDialogService
 
     public NexusFileInfo? SelectNexusFile(
         NexusModMetadata metadata,
-        LocalizationService localization)
+        LocalizationService localization) => SelectNexusFile(metadata, localization, default);
+
+    internal NexusFileInfo? SelectNexusFile(NexusModMetadata metadata, LocalizationService localization,
+        CancellationToken presentationLifetime)
     {
+        presentationLifetime.ThrowIfCancellationRequested();
         var window = new NexusFileSelectionWindow(
             metadata,
             localization)
         {
             Owner = Application.Current?.MainWindow
         };
-        return window.ShowDialog() == true
-            ? window.SelectedFile
-            : null;
+        using var registration = presentationLifetime.Register(() =>
+        {
+            if (!window.Dispatcher.HasShutdownStarted)
+                window.Dispatcher.InvokeAsync(() => { if (window.IsVisible) window.Close(); },
+                    System.Windows.Threading.DispatcherPriority.Send);
+        });
+        var accepted = window.ShowDialog();
+        return accepted == true && !presentationLifetime.IsCancellationRequested ? window.SelectedFile : null;
     }
 
     public ManualDownloadEntry? EditManual(

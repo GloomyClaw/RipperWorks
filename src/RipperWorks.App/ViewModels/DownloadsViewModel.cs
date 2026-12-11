@@ -18,6 +18,7 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly IDownloaderRepository _repository;
     private readonly NexusDownloadCoordinator _nexus;
+    internal NexusApiClient? NexusDisplayApi => _nexus.DisplayApi;
     private readonly IDownloadQueue _queue;
     private readonly DownloaderTableImporter _importer;
     private readonly IDownloadArchivePublisher _publisher;
@@ -432,6 +433,14 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
             SelectedEntry = entry;
             StatusMessage = L("DownloaderNxmAccepted");
         }
+        catch (NexusAuthenticatedFeatureUnavailableException)
+        {
+            StatusMessage = L("NexusAuthenticatedFunctionUnavailable");
+        }
+        catch (Exception exception) when (exception is NexusApiReadException or OperationCanceledException)
+        {
+            StatusMessage = L(NexusFailurePresentation.Key(exception));
+        }
         catch (Exception exception)
         {
             StatusMessage = exception.Message;
@@ -444,7 +453,7 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
         var entryId = _manualQueue.Current?.Entry.Id ??
             throw new InvalidOperationException(
                 "No manual Nexus entry is active.");
-        await _manualQueue.HandleNxmAsync(value);
+        await _manualQueue.HandleNxmAsync(entryId, value);
         return await _repository.LoadEntryAsync(entryId) ??
             throw new InvalidOperationException(
                 "The updated Downloader entry was not found.");
@@ -465,14 +474,11 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                      DownloaderLinkParser.TryParseNexusPage(value, out _))
             {
                 var resolution = await _nexus.ResolveUrlAsync(value);
-                var file = resolution.SelectedFile ??
-                    _dialogs.SelectNexusFile(
-                        resolution.Metadata,
-                        _localization);
+                var file = PickNexusFile(resolution, default);
                 if (file is null)
                     return;
-                var entry = await _nexus.AddResolvedAsync(
-                    resolution.Metadata,
+                var entry = await _nexus.AddChosenAsync(
+                    resolution,
                     file,
                     value);
                 Upsert(entry);
@@ -506,10 +512,24 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
             Renumber();
             RefreshChoices();
         }
+        catch (Exception exception) when (exception is NexusApiReadException or NexusAuthenticatedFeatureUnavailableException or OperationCanceledException)
+        {
+            StatusMessage = L(NexusFailurePresentation.FileOperationKey(exception));
+        }
         catch (Exception exception)
         {
             StatusMessage = exception.Message;
         }
+    }
+
+    private NexusFileInfo? PickNexusFile(NexusUrlResolution resolution, CancellationToken ct)
+    {
+        if (resolution.SelectedFile is { } selected)
+            return selected;
+        if (!resolution.IsProtected || _dialogs is not DownloaderDialogService product)
+            return _dialogs.SelectNexusFile(resolution.Metadata, _localization);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, resolution.Session, resolution.ProtectedAccess);
+        return product.SelectNexusFile(resolution.Metadata, _localization, lifetime.Token);
     }
 
     private Task StartSelectedAsync() =>
@@ -536,15 +556,6 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                     Upsert(await _nexus.ProcessNxmForEntryAsync(
                         entry.Id,
                         candidateNxm));
-                    queued++;
-                    continue;
-                }
-
-                if (entry.Source == DownloaderSource.Nexus &&
-                    entry.NexusModId is not null &&
-                    entry.NexusFileId is not null)
-                {
-                    Upsert(await _nexus.QueueKnownFileAsync(entry.Id));
                     queued++;
                     continue;
                 }
@@ -581,7 +592,8 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
             catch (Exception exception)
             {
                 entry.Status = DownloaderStatus.ManualActionRequired;
-                entry.Error = exception.Message;
+                entry.Error = exception is NexusApiReadException or NexusAuthenticatedFeatureUnavailableException
+                    ? L(NexusFailurePresentation.Key(exception)) : exception.Message;
                 await _repository.SaveEntryAsync(entry);
                 manual++;
                 if (NexusBrowserNavigationPolicy.IsValidOpenNexusWebUrl(entry.Url, out _) &&
@@ -873,7 +885,7 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
     {
         var target = Entries.FirstOrDefault(entry =>
             entry.Id == source.Id);
-        if (target is null)
+        if (target is null || target.CatalogId != source.CatalogId || target.NexusFileId != source.NexusFileId)
             return;
 
         if (!string.Equals(
@@ -937,6 +949,7 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                     $"{name}: доступно обновление " +
                     $"{result.CurrentFile?.Version ?? SelectedEntry.Version} → " +
                     $"{result.LatestFileInSameChain?.Version}",
+                NexusUpdateCheckStatus.ManualReviewRequired => $"{name}: {L("DownloaderUpdateLineageManualReview")}",
                 _ => $"{name}: {result.Message}"
             };
         }
@@ -1017,8 +1030,8 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                 _manualQueue.Current?.Entry.Id == entry.Id)
             {
                 await _manualQueue.CancelEntryAsync(entry.Id);
-                entry.Status = DownloaderStatus.Canceled;
-                entry.NotifyAll();
+                if (await _repository.LoadEntryAsync(entry.Id) is { } persisted)
+                    UpdateQueueEntry(persisted);
                 continue;
             }
             if (entry.Status is DownloaderStatus.Waiting or
@@ -1113,7 +1126,7 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!NexusGameIdentityBridge.TryGetGameDomain(targetMod.GameId, out var gameDomain) ||
-            string.IsNullOrWhiteSpace(gameDomain))
+            string.IsNullOrWhiteSpace(gameDomain) || targetMod.ModId <= 0)
         {
             return false;
         }
@@ -1121,7 +1134,19 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
         await _unresolvedNexusEntryGate.WaitAsync(cancellationToken);
         try
         {
-            var persisted = await _repository.LoadEntriesAsync(cancellationToken);
+            // Recheck restricted/authenticated metadata before creating or revealing a duplicate.
+            var resolution = _nexus is NexusDownloadCoordinator product
+                ? await product.GetScopedModMetadataAsync(gameDomain, targetMod.ModId, cancellationToken)
+                : new NexusUrlResolution(await _nexus.GetModMetadataAsync(gameDomain, targetMod.ModId, cancellationToken), null, false);
+            var metadata = resolution.Metadata;
+            if (metadata.ModId != targetMod.ModId ||
+                !string.Equals(metadata.GameDomain, gameDomain, StringComparison.OrdinalIgnoreCase))
+                throw new NexusApiReadException(NexusApiReadFailure.InvalidResponse);
+            using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, resolution.Session);
+            var active = operation.Token;
+            active.ThrowIfCancellationRequested();
+            var persisted = await _repository.LoadEntriesAsync(active);
+            active.ThrowIfCancellationRequested();
             var persistedExact = persisted
                 .Where(e => e.Source == DownloaderSource.Nexus &&
                             e.NexusModId == targetMod.ModId &&
@@ -1140,6 +1165,7 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                     {
                         await _uiDispatcher.InvokeAsync(() =>
                         {
+                            active.ThrowIfCancellationRequested();
                             foreach (var row in missingInLive)
                             {
                                 Upsert(row);
@@ -1158,23 +1184,22 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                 return true;
             }
 
-            NexusModMetadata? metadata;
-            try
+            if (resolution.IsProtected)
             {
-                metadata = await _nexus.GetModMetadataAsync(gameDomain, targetMod.ModId, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-                return false;
-            }
-
-            if (metadata is null)
-            {
-                return false;
+                var file = _uiDispatcher is not null && !_uiDispatcher.CheckAccess()
+                    ? await _uiDispatcher.InvokeAsync(() => PickNexusFile(resolution, active))
+                    : PickNexusFile(resolution, active);
+                if (file is null)
+                    return false;
+                var chosen = await _nexus.AddChosenAsync(resolution, file, "", active);
+                if (_uiDispatcher is not null && !_uiDispatcher.CheckAccess())
+                    await _uiDispatcher.InvokeAsync(() => { active.ThrowIfCancellationRequested(); Upsert(chosen); });
+                else
+                {
+                    active.ThrowIfCancellationRequested();
+                    Upsert(chosen);
+                }
+                return true;
             }
 
             string url;
@@ -1204,14 +1229,19 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                 IsSelected = false
             };
 
-            await _repository.SaveEntryAsync(entry, cancellationToken);
+            await _repository.SaveEntryAsync(entry, active);
 
             if (_uiDispatcher is not null && !_uiDispatcher.CheckAccess())
             {
-                await _uiDispatcher.InvokeAsync(() => Upsert(entry));
+                await _uiDispatcher.InvokeAsync(() =>
+                {
+                    active.ThrowIfCancellationRequested();
+                    Upsert(entry);
+                });
             }
             else
             {
+                active.ThrowIfCancellationRequested();
                 Upsert(entry);
             }
 
@@ -1246,11 +1276,11 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
 
     private async Task AttachArchiveAsync()
     {
-        if (SelectedEntry is null)
+        if (SelectedEntry is not { } entry)
             return;
         var path = _dialogs.SelectArchiveFile();
         if (path is not null)
-            await PublishAttachedAsync(SelectedEntry, path);
+            await PublishAttachedAsync(entry, path);
     }
 
     private async Task PublishAttachedAsync(
@@ -1267,18 +1297,12 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
         entry.Status = DownloaderStatus.Downloaded;
         if (entry.Source == DownloaderSource.Nexus)
         {
-            if (entry.AvailableFileId == entry.NexusFileId &&
-                !string.IsNullOrWhiteSpace(entry.AvailableFileUuid))
-            {
-                entry.NexusFileUuid = entry.AvailableFileUuid;
-            }
-            entry.UpdateCheckStatus = NexusUpdateCheckStatus.UpToDate;
+            entry.UpdateCheckStatus = NexusUpdateCheckStatus.NotChecked;
             entry.AvailableVersion = string.Empty;
             entry.AvailableFileId = null;
             entry.AvailableFileUuid = string.Empty;
-            entry.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
-            entry.UpdateCheckMessage =
-                "Опубликованная версия отмечена как актуальная.";
+            entry.LastUpdateCheckUtc = null;
+            entry.UpdateCheckMessage = string.Empty;
         }
         await _repository.SaveEntryAsync(entry);
         entry.NotifyAll();
@@ -1304,6 +1328,14 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
         }
         foreach (var entry in targets)
         {
+            if (_manualQueue.Current?.Entry.Id == entry.Id)
+                await _manualQueue.CancelEntryAsync(entry.Id);
+            if (await _repository.LoadEntryAsync(entry.Id) is { } persisted &&
+                PublicationStatusPolicy.IsPending(persisted.Status))
+            {
+                StatusMessage = L("DownloaderPublicationInProgress");
+                return;
+            }
             if (entry.Status is DownloaderStatus.Downloading or
                 DownloaderStatus.Waiting or
                 DownloaderStatus.Paused)
@@ -1535,7 +1567,10 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
             NotifyMassCommands();
             try
             {
-                await _repository.SaveEntryAsync(entry);
+                if (_repository is DownloaderRepository durable)
+                    await durable.SaveSelectionAsync(entry.Id, entry.IsSelected);
+                else
+                    await _repository.SaveEntryAsync(entry);
             }
             catch (Exception exception)
             {

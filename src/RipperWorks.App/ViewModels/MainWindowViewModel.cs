@@ -7,6 +7,7 @@ namespace RipperWorks.App.ViewModels;
 public sealed class MainWindowViewModel : ObservableObject, IDisposable
 {
     private readonly LocalizationService _localization;
+    private readonly NexusAccountPresentation? _nexusAccount;
     private NavigationItem _selectedNavigation;
 
     public MainWindowViewModel(
@@ -38,6 +39,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 SelectDownloads();
                 Downloads.NavigateToNexusMod(identity);
             });
+        _nexusAccount = settings?.NexusAccount as NexusAccountPresentation;
+        if (_nexusAccount is not null)
+        {
+            OnNexusAuthorizationChanged(_nexusAccount.ReadGeneration);
+            _nexusAccount.AuthorizationChanged += OnNexusAuthorizationChanged;
+        }
         Navigation =
         [
             new("Nexus", localization.Get("Nexus")),
@@ -64,6 +71,9 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     public ObservableCollection<NavigationItem> Navigation { get; }
+
+    private void OnNexusAuthorizationChanged(CancellationToken generation) =>
+        NexusBrowser.Panel.OnAuthorizationChanged(generation, _nexusAccount?.CanReadNexus == true);
     public LibraryViewModel Library { get; } = null!;
     public DownloadsViewModel Downloads { get; } = null!;
     public NexusBrowserViewModel NexusBrowser { get; } = null!;
@@ -139,6 +149,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        if (_nexusAccount is not null)
+            _nexusAccount.AuthorizationChanged -= OnNexusAuthorizationChanged;
         _localization.LanguageChanged -= Localization_OnLanguageChanged;
         NexusBrowser.Dispose();
     }

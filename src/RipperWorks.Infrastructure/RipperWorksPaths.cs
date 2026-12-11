@@ -17,10 +17,13 @@ public sealed class RipperWorksPaths
         }
     }
 
-    public RipperWorksPaths(string? dataRoot = null)
+    public RipperWorksPaths(string? dataRoot = null) : this(dataRoot, createDirectories: true) { }
+
+    internal RipperWorksPaths(string? dataRoot, bool createDirectories)
     {
         DataRoot = Path.GetFullPath(dataRoot ?? DefaultDataRoot);
-        EnsureCreated();
+        if (createDirectories)
+            EnsureCreated();
     }
 
     public string DataRoot { get; }

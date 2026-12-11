@@ -12,40 +12,50 @@ public sealed class NexusModUpdateCheckClient(
             string gameDomain,
             long modId,
             IReadOnlyCollection<long> numericFileIds,
-            CancellationToken cancellationToken = default)
-    {
-        return await CheckModUnauthenticatedAsync(
-            gameDomain,
-            modId,
-            numericFileIds,
-            cancellationToken);
-    }
+            CancellationToken cancellationToken = default) =>
+        (await CheckScopedAsync(gameDomain, modId, numericFileIds, cancellationToken).ConfigureAwait(false)).Results;
 
-    private async Task<IReadOnlyDictionary<long, NexusModUpdateCheckResult>>
-        CheckModUnauthenticatedAsync(
-            string gameDomain,
-            long modId,
-            IReadOnlyCollection<long> numericFileIds,
-            CancellationToken cancellationToken)
+    internal async Task<(IReadOnlyDictionary<long, NexusModUpdateCheckResult> Results, CancellationToken Session)>
+        CheckScopedAsync(string gameDomain, long modId, IReadOnlyCollection<long> numericFileIds, CancellationToken cancellationToken)
     {
-        var publishedFileIds = await api.GetModFileIdsAsync(
-            gameDomain,
-            modId,
-            cancellationToken);
+        var read = api is NexusApiClient real
+            ? await real.BeginOperationAsync(gameDomain, cancellationToken) : api;
+        var (ordinaryIds, access) = read is NexusApiClient authorized
+            ? await authorized.OpenUpdateAsync(gameDomain, modId, cancellationToken)
+            : (await read.GetModFileIdsAsync(gameDomain, modId, cancellationToken), null);
         var results = new Dictionary<long, NexusModUpdateCheckResult>();
         foreach (var numericFileId in numericFileIds.Distinct())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!publishedFileIds.Contains(numericFileId))
+            if (access is not null)
+            {
+                var lineage = await access.ReadUpdateLineageAsync(numericFileId, cancellationToken);
+                if (lineage is not { } exact)
+                    results[numericFileId] = CurrentUnavailable();
+                else if (exact.Lineage.Count == 1 && !exact.CompleteSingleton)
+                    results[numericFileId] = ManualReview("Nexus did not return a complete, independently matched file lineage.");
+                else
+                {
+                    var result = NexusUpdateClassifier.SelectCandidate(exact.Version, exact.Lineage);
+                    if (result.Status == NexusUpdateCheckStatus.UpdateAvailable && result.LatestFileInSameChain is { } latest)
+                    {
+                        var verified = await access.ReadExactAsync(latest.NumericFileId, cancellationToken);
+                        if (verified.Version != latest)
+                            throw NexusAuthorizedReadTransport.Invalid();
+                    }
+                    results[numericFileId] = result;
+                }
+                continue;
+            }
+            if (ordinaryIds?.Contains(numericFileId) != true)
             {
                 results[numericFileId] = CurrentUnavailable();
                 continue;
             }
 
-            var current = await api.GetFileVersionByGameScopedIdAsync(
-                gameDomain,
-                numericFileId,
-                cancellationToken);
+            var (current, activeCategory) = read is NexusApiClient authorizedVersion
+                ? await authorizedVersion.ReadScopedUpdateVersionAsync(gameDomain, numericFileId, cancellationToken)
+                : (await read.GetFileVersionByGameScopedIdAsync(gameDomain, numericFileId, cancellationToken), null);
             if (current is null)
             {
                 results[numericFileId] = ManualReview(
@@ -54,7 +64,7 @@ public sealed class NexusModUpdateCheckClient(
                 continue;
             }
 
-            var chain = (await api.GetFileVersionsAsync(
+            var chain = (await read.GetFileVersionsAsync(
                     current.ModFileUuid,
                     cancellationToken))
                 .Where(value => string.Equals(
@@ -67,7 +77,7 @@ public sealed class NexusModUpdateCheckClient(
                 string.Equals(
                     value.VersionUuid,
                     current.VersionUuid,
-                    StringComparison.OrdinalIgnoreCase) ||
+                    StringComparison.OrdinalIgnoreCase) &&
                 value.NumericFileId == numericFileId);
             if (currentInChain is null)
             {
@@ -75,11 +85,23 @@ public sealed class NexusModUpdateCheckClient(
                 continue;
             }
 
+            if (read is NexusApiClient ordinary && ((chain.Length == 1 &&
+                    (activeCategory is null || current.Position != currentInChain.Position ||
+                     !await ordinary.ProveOrdinarySingletonAsync(gameDomain, modId, current.ModFileUuid, cancellationToken))) ||
+                    chain.Any(value => ordinaryIds?.Contains(value.NumericFileId) != true) ||
+                    !string.Equals(current.Version, currentInChain.Version, StringComparison.Ordinal)))
+            {
+                results[numericFileId] = ManualReview(
+                    "Nexus did not return a complete, independently matched file lineage.");
+                continue;
+            }
             results[numericFileId] = NexusUpdateClassifier.SelectCandidate(
                 currentInChain,
                 chain);
         }
-        return results;
+        if (access is not null)
+            await access.RequireCurrentAsync(cancellationToken);
+        return (results, access?.Revocation.CanBeCanceled == true ? access.Revocation : access?.Session ?? default);
     }
 
     private static NexusModUpdateCheckResult CurrentUnavailable() =>
@@ -137,13 +159,15 @@ public sealed class NexusModUpdateCheckService(
 
         entry.UpdateCheckStatus = NexusUpdateCheckStatus.Checking;
         NexusModUpdateCheckResult result;
+        CancellationToken session = default;
         try
         {
-            var values = await client.CheckModAsync(
+            var (values, generation) = await CheckScopedAsync(
                 entry.GameDomain,
                 entry.NexusModId.Value,
                 [entry.NexusFileId.Value],
                 cancellationToken);
+            session = generation;
             result = values.TryGetValue(
                     entry.NexusFileId.Value,
                     out var value)
@@ -159,7 +183,13 @@ public sealed class NexusModUpdateCheckService(
         {
             result = ApiError(exception.Message);
         }
-        await ApplyAndSaveAsync(entry, result, cancellationToken);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session);
+        try { await ApplyAndSaveAsync(entry, result, lifetime.Token); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && session.IsCancellationRequested)
+        {
+            result = ApiError(NexusAuthenticatedFeatureAvailability.UnavailableMessage);
+            await ApplyAndSaveAsync(entry, result, cancellationToken);
+        }
         return result;
     }
 
@@ -244,6 +274,7 @@ public sealed class NexusModUpdateCheckService(
                     .ConfigureAwait(false);
                 IReadOnlyDictionary<long, NexusModUpdateCheckResult>
                     results;
+                CancellationToken session;
                 try
                 {
                     foreach (var entry in groupEntries)
@@ -253,7 +284,7 @@ public sealed class NexusModUpdateCheckService(
                         ReportState(entry);
                     }
                     checkingReported = true;
-                    results = await client.CheckModAsync(
+                    (results, session) = await CheckScopedAsync(
                             group.Key.GameDomain,
                             group.Key.ModId,
                             groupEntries
@@ -269,9 +300,10 @@ public sealed class NexusModUpdateCheckService(
                     networkGate.Release();
                 }
 
+                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session);
                 foreach (var entry in groupEntries)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    lifetime.Token.ThrowIfCancellationRequested();
                     var result = results.TryGetValue(
                             entry.NexusFileId!.Value,
                             out var value)
@@ -280,7 +312,7 @@ public sealed class NexusModUpdateCheckService(
                     await ApplyAndSaveAsync(
                             entry,
                             result,
-                            cancellationToken)
+                            lifetime.Token)
                         .ConfigureAwait(false);
                     saved.Add(entry.Id);
                     ReportCompleted(entry);
@@ -324,7 +356,7 @@ public sealed class NexusModUpdateCheckService(
                         1);
                 }
                 var message =
-                    exception is NexusAuthenticatedFeatureUnavailableException
+                    exception is NexusAuthenticatedFeatureUnavailableException or OperationCanceledException
                         ? NexusAuthenticatedFeatureAvailability.UnavailableMessage
                         : exception.Message;
                 foreach (var entry in groupEntries.Where(
@@ -387,11 +419,18 @@ public sealed class NexusModUpdateCheckService(
             Volatile.Read(ref authenticationFailed) != 0);
     }
 
+    private async Task<(IReadOnlyDictionary<long, NexusModUpdateCheckResult>, CancellationToken)> CheckScopedAsync(
+        string domain, long modId, IReadOnlyCollection<long> ids, CancellationToken ct) =>
+        client is NexusModUpdateCheckClient product
+            ? await product.CheckScopedAsync(domain, modId, ids, ct).ConfigureAwait(false)
+            : (await client.CheckModAsync(domain, modId, ids, ct).ConfigureAwait(false), default);
+
     private async Task ApplyAndSaveAsync(
         DownloaderEntry entry,
         NexusModUpdateCheckResult result,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         entry.UpdateCheckStatus = result.Status;
         if (result.CurrentFile is not null)
             entry.NexusFileUuid = result.CurrentFile.VersionUuid;
@@ -410,9 +449,9 @@ public sealed class NexusModUpdateCheckService(
         entry.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
         entry.UpdateCheckMessage = result.Message;
         await RunDatabaseAsync(
-                () => repository.SaveEntryAsync(
-                    entry,
-                    cancellationToken),
+                () => repository is DownloaderRepository durable
+                    ? durable.SaveNexusUpdateResultAsync(entry, cancellationToken)
+                    : repository.SaveEntryAsync(entry, cancellationToken),
                 cancellationToken)
             .ConfigureAwait(false);
     }
