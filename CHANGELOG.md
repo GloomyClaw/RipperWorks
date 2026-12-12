@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.5 — branding and portable distribution
+
+[Download](https://github.com/GloomyClaw/RipperWorks/releases/tag/v1.0.5) · [Русский](#русский)
+
+- Added the branded, multi-resolution application icon to the executable and main window.
+- Reorganized the self-contained Windows x64 package: `RipperWorks.exe` at the root, application files and the .NET runtime in `app/`, and third-party notices in `licenses/`.
+- Added a reproducible packaging workflow using the standard .NET apphost, without a separate launcher or single-file bundling.
+- No changes to application functionality, database schemas or dependency versions.
+- Targeted release checks covered startup, paths with spaces and Cyrillic characters, shortcuts, IPC, WPF, WebView2 and offline OAuth/NXM argument handling. The full 2,240-test regression belongs to v1.0.4; it was not repeated for this packaging update.
+
+When upgrading, extract the new archive into a separate folder and use the new root executable. Keep your user data and mod library intact. Re-register the NXM handler if needed.
+
 ## v1.0.4 — first stable public binary release
 
 [Download](https://github.com/GloomyClaw/RipperWorks/releases/tag/v1.0.4) · [Русский](#русский)
@@ -31,6 +43,18 @@ The security review covered the shipped components and used API paths. SharpComp
 ---
 
 ## Русский
+
+## v1.0.5 — фирменная иконка и портативная поставка
+
+[Скачать](https://github.com/GloomyClaw/RipperWorks/releases/tag/v1.0.5)
+
+- Фирменная многоразмерная иконка добавлена в EXE и главное окно.
+- Упорядочена автономная поставка Windows x64: в корне `RipperWorks.exe`, файлы приложения и среда .NET в `app/`, уведомления и лицензии в `licenses/`.
+- Добавлен воспроизводимый сценарий упаковки на штатном .NET apphost без отдельного лаунчера и объединения библиотек в один файл.
+- Функциональность, схемы баз данных и версии зависимостей не изменены.
+- Целевые проверки охватывали запуск, пути с пробелами и кириллицей, ярлыки, IPC, WPF, WebView2 и офлайн-передачу аргументов OAuth/NXM. Полная регрессия из 2240 тестов относится к v1.0.4 и для этого обновления не повторялась.
+
+При обновлении распакуйте новый архив в отдельную папку и используйте новый корневой EXE. Сохраните пользовательские данные и библиотеку модов. При необходимости повторно зарегистрируйте обработчик NXM.
 
 ## v1.0.4 — первый стабильный публичный бинарный релиз
 

@@ -2,7 +2,7 @@
 
 **A free, non-commercial Windows desktop mod manager for Cyberpunk 2077.**
 
-[Download v1.0.4 for Windows x64](https://github.com/GloomyClaw/RipperWorks/releases/download/v1.0.4/RipperWorks-v1.0.4-win-x64.zip) · [All releases](https://github.com/GloomyClaw/RipperWorks/releases) · [Changelog](CHANGELOG.md) · [Русский](#русский)
+[Download v1.0.5 for Windows x64](https://github.com/GloomyClaw/RipperWorks/releases/download/v1.0.5/RipperWorks-v1.0.5-win-x64.zip) · [All releases](https://github.com/GloomyClaw/RipperWorks/releases) · [Changelog](CHANGELOG.md) · [Русский](#русский)
 
 RipperWorks brings local mod management and Nexus Mods integration together in one desktop application. Manage your archives, inspect installation plans, install or remove mods, and keep track of their versions and dependencies.
 
@@ -16,10 +16,14 @@ RipperWorks brings local mod management and Nexus Mods integration together in o
 - Game-folder diagnostics, cleanup and backup restoration tools.
 - English and Russian interfaces.
 
+## What's new in v1.0.5
+
+The application now has its branded icon and a cleaner portable distribution. The root folder contains only `RipperWorks.exe`, `app/` (application files and bundled runtime), and `licenses/`. No separate .NET installation is needed. Application functionality and dependencies are unchanged from v1.0.4.
+
 ## Download and setup
 
 1. Download the [latest Windows x64 ZIP](https://github.com/GloomyClaw/RipperWorks/releases/latest) from Releases. Choose the compiled application ZIP, not the Source code archive.
-2. Extract the entire archive into a folder of your choice. Keep its files together.
+2. Extract the entire archive into a folder of your choice. Keep the `app/` and `licenses/` folders alongside the root `RipperWorks.exe`. Do not move the executable on its own.
 3. Run `RipperWorks.exe` as a regular Windows user, without elevation.
 4. In Settings, specify your Cyberpunk 2077 game folder and mod library folder, then save the settings.
 5. For Nexus integration, sign in to Nexus Mods in the application and complete authorization in your system browser.
@@ -49,7 +53,7 @@ Close RipperWorks, back up your application data and mod files, then extract the
 
 Migration from v1.0.3 was verified on a representative synthetic profile. Keep backups; downgrade compatibility is not guaranteed.
 
-Versions v1.0.1–v1.0.3 remain available as historical source tags and are no longer supported. Use v1.0.4 rather than those earlier versions.
+Versions v1.0.1–v1.0.3 remain available as historical source tags and are no longer supported. Use the current stable release, v1.0.5. The v1.0.4 binary release remains available in the release history.
 
 ## Building from source
 
@@ -60,6 +64,14 @@ Install the .NET SDK **10.0.405**, as pinned in `global.json`, on Windows and ru
 ```powershell
 dotnet build .\RipperWorks.sln -c Release
 ```
+
+To create the portable Windows x64 release ZIP, run the included packaging script on Windows x64 with PowerShell 7 or later (the output directory must not already exist):
+
+```powershell
+pwsh -File .\build\Publish-WinX64.ps1
+```
+
+See [Publish-WinX64.ps1](build/Publish-WinX64.ps1) for the output directory option. The script creates the ZIP and SHA256SUMS.txt under `artifacts/win-x64` by default.
 
 ## Feedback and licensing
 
@@ -73,7 +85,7 @@ RipperWorks is free to use. No open-source license has been granted at this time
 
 **RipperWorks — бесплатный некоммерческий менеджер модов для Cyberpunk 2077 под Windows.**
 
-[Скачать v1.0.4 для Windows x64](https://github.com/GloomyClaw/RipperWorks/releases/download/v1.0.4/RipperWorks-v1.0.4-win-x64.zip) · [Все релизы](https://github.com/GloomyClaw/RipperWorks/releases) · [История изменений](CHANGELOG.md#русский)
+[Скачать v1.0.5 для Windows x64](https://github.com/GloomyClaw/RipperWorks/releases/download/v1.0.5/RipperWorks-v1.0.5-win-x64.zip) · [Все релизы](https://github.com/GloomyClaw/RipperWorks/releases) · [История изменений](CHANGELOG.md#русский)
 
 RipperWorks объединяет управление локальной библиотекой модов и интеграцию с Nexus Mods. В приложении можно организовывать архивы, анализировать содержимое, проверять план установки, устанавливать и удалять моды, отслеживать версии и зависимости.
 
@@ -87,10 +99,14 @@ RipperWorks объединяет управление локальной биб�
 - Диагностика папки игры, очистка и восстановление резервных копий.
 - Русский и английский интерфейсы.
 
+### Что нового в v1.0.5
+
+Добавлена фирменная иконка и упорядочена структура портативной поставки. В корне находятся только `RipperWorks.exe`, `app/` (файлы приложения и встроенная среда выполнения) и `licenses/`. Отдельная установка .NET не нужна. Функциональность и зависимости не изменились относительно v1.0.4.
+
 ### Установка
 
 1. Скачайте готовый ZIP для Windows x64 со [страницы релизов](https://github.com/GloomyClaw/RipperWorks/releases/latest), а не архив Source code.
-2. Полностью распакуйте архив в отдельную папку.
+2. Полностью распакуйте архив в отдельную папку. Сохраняйте каталоги `app/` и `licenses/` рядом с корневым `RipperWorks.exe`. Не переносите EXE отдельно от остальных файлов.
 3. Запустите `RipperWorks.exe` без прав администратора.
 4. В настройках укажите папку Cyberpunk 2077 и папку библиотеки модов, затем сохраните настройки.
 5. Для интеграции с Nexus Mods выполните вход в приложении и завершите авторизацию в системном браузере.
@@ -120,7 +136,7 @@ RipperWorks — независимое стороннее приложение, 
 
 Миграция с v1.0.3 проверена на репрезентативном синтетическом профиле. Сохраняйте резервные копии: обратная совместимость при откате не гарантируется.
 
-Версии v1.0.1–v1.0.3 сохранены как исторические теги исходников и больше не поддерживаются. Для использования рекомендуется v1.0.4.
+Версии v1.0.1–v1.0.3 сохранены как исторические теги исходников и больше не поддерживаются. Для использования рекомендуется актуальная стабильная версия v1.0.5. Бинарный релиз v1.0.4 сохранён в истории релизов.
 
 ### Сборка исходников
 
@@ -129,6 +145,14 @@ RipperWorks — независимое стороннее приложение, 
 ```powershell
 dotnet build .\RipperWorks.sln -c Release
 ```
+
+Для формирования портативного релизного ZIP используйте Windows x64 и PowerShell 7 или новее (выходная папка не должна существовать):
+
+```powershell
+pwsh -File .\build\Publish-WinX64.ps1
+```
+
+Сценарий [Publish-WinX64.ps1](build/Publish-WinX64.ps1) по умолчанию создаёт ZIP и SHA256SUMS.txt в `artifacts/win-x64`.
 
 ### Обратная связь и лицензия
 
