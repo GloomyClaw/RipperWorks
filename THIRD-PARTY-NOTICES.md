@@ -1,4 +1,4 @@
-# RipperWorks v1.0.4 — third-party notices
+# RipperWorks v1.0.5 — third-party notices
 
 The following components are used by the source or included in the self-contained Windows x64 distribution. Original license and notice files are in [ThirdParty](ThirdParty/). The Microsoft Edge WebView2 Runtime is installed separately and is not included in the distribution.
 

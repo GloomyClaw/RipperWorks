@@ -5,10 +5,14 @@
     <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true' And '$(RuntimeIdentifier)' == 'win-x64'">10.0.16</RuntimeFrameworkVersion>
     <UseWPF>true</UseWPF>
     <AssemblyName>RipperWorks</AssemblyName>
+    <ApplicationIcon>Assets\RipperWorks.ico</ApplicationIcon>
     <RootNamespace>RipperWorks.App</RootNamespace>
     <Product>RipperWorks</Product>
     <Title>RipperWorks</Title>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\RipperWorks.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4078.44" />
   </ItemGroup>

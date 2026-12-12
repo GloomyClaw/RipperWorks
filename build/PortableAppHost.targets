@@ -1,0 +1,20 @@
+<Project>
+  <Target Name="CreateRipperWorksPortableAppHost"
+          AfterTargets="Publish"
+          DependsOnTargets="_GetAppHostPaths"
+          Condition="'$(AssemblyName)' == 'RipperWorks' and '$(RipperWorksPortableHost)' != ''">
+    <Error Condition="'$(RuntimeIdentifier)' != 'win-x64' or '$(SelfContained)' != 'true'
+                      or '$(PublishSingleFile)' == 'true' or '$(PublishTrimmed)' == 'true'
+                      or '$(PublishAot)' == 'true'"
+           Text="The portable apphost requires an unbundled, untrimmed self-contained win-x64 publish." />
+    <Error Condition="!Exists('$(AppHostSourcePath)') or !Exists('$(PublishDir)RipperWorks.dll')"
+           Text="The resolved SDK apphost template and published RipperWorks assembly are required." />
+    <!-- AppLocal resolves beside the bound managed DLL, not in the caller's working directory. -->
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(RipperWorksPortableHost)"
+                   AppBinaryName="app\RipperWorks.dll"
+                   IntermediateAssembly="$(PublishDir)RipperWorks.dll"
+                   WindowsGraphicalUserInterface="true"
+                   DotNetSearchLocations="AppLocal" />
+  </Target>
+</Project>

@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:RipperWorks.App.Views"
         Title="RipperWorks"
+        Icon="Assets/RipperWorks.ico"
         Width="1280"
         Height="760"
         MinWidth="820"
