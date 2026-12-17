@@ -53,6 +53,7 @@ public sealed partial class UnifiedModMutationCoordinator
             return BlockedRecovery(plan);
         if (TestOnlyBeforeExecutionGateWait is not null)
             await TestOnlyBeforeExecutionGateWait("Recovery");
+        using var admission = UpdateAdmission?.Acquire();
         await _executionGate.WaitAsync(cancellationToken);
         try
         {

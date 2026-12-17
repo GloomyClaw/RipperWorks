@@ -8,6 +8,7 @@ public sealed class GameMaintenanceService(
 {
     private readonly IGameProcessAdapter _processAdapter = processAdapter ?? throw new ArgumentNullException(nameof(processAdapter));
     private readonly IGameMaintenanceManagedStateProvider _managedStateProvider = managedStateProvider ?? NullGameMaintenanceManagedStateProvider.Instance;
+    public UpdateWorkGate? UpdateAdmission { private get; init; }
 
     public async Task<GameMaintenanceScanResult> ScanAsync(
         string gameRoot,
@@ -47,6 +48,7 @@ public sealed class GameMaintenanceService(
         GameMaintenanceCleanupOptions options,
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         ArgumentNullException.ThrowIfNull(scan);
         ArgumentNullException.ThrowIfNull(options);
 
@@ -341,6 +343,7 @@ public sealed class GameMaintenanceService(
         string? customBackupRoot = null,
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         var preflight = await PreflightRestoreAsync(backupId, gameRoot, customBackupRoot, cancellationToken);
         if (preflight.Status != GameMaintenanceRestorePreflightStatus.Ready)
         {

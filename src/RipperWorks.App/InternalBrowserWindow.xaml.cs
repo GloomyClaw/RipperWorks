@@ -94,6 +94,8 @@ public partial class InternalBrowserWindow : Window
     {
         if (_queue is not null)
             _queue.Changed -= Queue_OnChanged;
+        if (_localization is not null)
+            _localization.LanguageChanged -= Localization_OnLanguageChanged;
         if (!ReferenceEquals(_queue, queue))
         {
             _navigatedEntryId = null;
@@ -102,11 +104,14 @@ public partial class InternalBrowserWindow : Window
         }
         _queue = queue;
         _localization = localization;
+        localization.LanguageChanged += Localization_OnLanguageChanged;
         queue.Changed += Queue_OnChanged;
         Render();
         NavigateCurrent();
         return Task.CompletedTask;
     }
+
+    private void Localization_OnLanguageChanged(object? sender, EventArgs e) => Render();
 
     private async void OnExternalScheme(
         object? sender,
@@ -247,10 +252,7 @@ public partial class InternalBrowserWindow : Window
             string.Empty;
         _viewModel.ProgressText = current is null
             ? string.Empty
-            : string.Format(
-                L("BrowserProgress"),
-                current.Position,
-                current.Total);
+            : _localization!.Format("BrowserProgress", current.Position, current.Total);
         _viewModel.StatusText = _queue is null
             ? string.Empty
             : current is not null && _blockedBrowserDownloadEntryId == current.Entry.Id
@@ -308,6 +310,8 @@ public partial class InternalBrowserWindow : Window
         _allowClose = true;
         if (_queue is not null)
             _queue.Changed -= Queue_OnChanged;
+        if (_localization is not null)
+            _localization.LanguageChanged -= Localization_OnLanguageChanged;
     }
 
     private string L(string key) =>

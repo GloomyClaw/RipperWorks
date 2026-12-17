@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true' And '$(RuntimeIdentifier)' == 'win-x64'">10.0.16</RuntimeFrameworkVersion>
+    <AssemblyName>RipperWorks.UpdateHost</AssemblyName>
+    <DefineConstants Condition="'$(RipperWorksSyntheticUpdateFixture)' == 'true'">$(DefineConstants);RW_UPDATES_TEST_FIXTURE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\AppReleaseVersion.cs" Link="Protocol\AppReleaseVersion.cs" />
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\Online\GitHubRelease.cs" Link="Protocol\GitHubRelease.cs" />
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\Online\UpdateLocalPath.cs" Link="Protocol\UpdateLocalPath.cs" />
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\Full\ApplyJournal.cs" Link="Protocol\ApplyJournal.cs" />
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\Full\InstalledUpdateInventory.cs" Link="Protocol\InstalledUpdateInventory.cs" />
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\Full\SignedUpdateManifest.cs" Link="Protocol\SignedUpdateManifest.cs" />
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\Full\UpdateInventory.cs" Link="Protocol\UpdateInventory.cs" />
+    <Compile Include="..\RipperWorks.App\Services\AppUpdates\Full\UpdateDisk.cs" Link="Protocol\UpdateDisk.cs" />
+    <EmbeddedResource Include="$(RipperWorksUpdatePublicKey)" LogicalName="RipperWorks.Update.TrustedKey"
+                      Condition="'$(RipperWorksUpdatePublicKey)' != ''" />
+  </ItemGroup>
+</Project>

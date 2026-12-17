@@ -447,6 +447,7 @@
                                         <Binding Path="UpdateCheckMessage" />
                                         <Binding Path="DataContext.Localization"
                                                  RelativeSource="{RelativeSource AncestorType={x:Type DataGrid}}" />
+                                        <Binding Path="UpdateCheckStatus" />
                                     </MultiBinding>
                                 </TextBlock.ToolTip>
                             </TextBlock>

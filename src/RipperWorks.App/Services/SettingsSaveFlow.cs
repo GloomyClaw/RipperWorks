@@ -48,9 +48,7 @@ public static class SettingsSaveFlow
                 NexusBrowser = Enum.IsDefined(nexusBrowser)
                     ? nexusBrowser
                     : NexusBrowserMode.Internal,
-                Language = SupportedLanguages.IsSupported(language)
-                    ? language
-                    : SupportedLanguages.Russian,
+                Language = localization.ResolveLanguage(language),
                 Theme = SupportedThemes.IsSupported(themeName)
                     ? themeName
                     : SupportedThemes.System

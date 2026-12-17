@@ -42,6 +42,7 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
     }
 
     public string Name => "Downloads";
+    internal UpdateWorkGate? UpdateAdmission { get; init; }
     public DownloadsViewModel Presentation => RequirePresentation();
 
     public async Task StartAsync(
@@ -81,12 +82,12 @@ public sealed class DownloadsModuleHost : IDownloadsModuleBoundary
             },
             () => _settings.CurrentSettings.LibraryRoot,
             _settings.CurrentSettings.ConcurrentDownloads,
-            downloadLog);
+            downloadLog) { UpdateAdmission = UpdateAdmission };
         var nexus = new NexusDownloadCoordinator(
             _repository,
             _settings.NexusApi,
             queue,
-            downloadLog);
+            downloadLog) { UpdateAdmission = UpdateAdmission };
         var manualQueue = new ManualBrowserQueue(_repository, nexus);
         var downloaderDialogs = new DownloaderDialogService();
         var internalBrowser = new InternalBrowserWindowService(_paths.WebView2Directory);

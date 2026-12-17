@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows.Markup;
 using RipperWorks.App.Services;
 using RipperWorks.Core;
 
@@ -112,6 +113,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         !IsDiagnosticsVisible && !IsSettingsVisible;
     public string SelectedTitle => SelectedNavigation.Title;
     public string Placeholder => _localization.Get("Placeholder");
+    public XmlLanguage UiLanguage => XmlLanguage.GetLanguage(_localization.CurrentLanguage);
 
     public void SelectDownloads() =>
         SelectedNavigation =
@@ -145,6 +147,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             item.Title = _localization.Get(item.Key);
         OnPropertyChanged(nameof(Placeholder));
         OnPropertyChanged(nameof(SelectedTitle));
+        OnPropertyChanged(nameof(UiLanguage));
     }
 
     public void Dispose()

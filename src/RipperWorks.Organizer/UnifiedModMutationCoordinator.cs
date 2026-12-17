@@ -18,6 +18,7 @@ public sealed partial class UnifiedModMutationCoordinator :
     private readonly RecoveryPlanner _recoveryPlanner;
     private readonly RecoveryExecutor _recoveryExecutor;
     private readonly SemaphoreSlim _executionGate = new(1, 1);
+    public UpdateWorkGate? UpdateAdmission { private get; init; }
     private readonly ConcurrentDictionary<PackageId, BatchInstallPlan>
         _singleInstallPlans = new();
     private readonly ConcurrentDictionary<PackageId, BatchRemovalPlan>
@@ -123,6 +124,7 @@ public sealed partial class UnifiedModMutationCoordinator :
     {
         if (!plan.CanExecute)
             return Blocked(plan, "PreflightBlocked");
+        using var admission = UpdateAdmission?.Acquire();
         await _executionGate.WaitAsync(cancellationToken);
         try
         {
@@ -231,6 +233,7 @@ public sealed partial class UnifiedModMutationCoordinator :
     {
         if (!plan.CanExecute)
             return Blocked(plan, "PreflightBlocked");
+        using var admission = UpdateAdmission?.Acquire();
         await _executionGate.WaitAsync(cancellationToken);
         try
         {

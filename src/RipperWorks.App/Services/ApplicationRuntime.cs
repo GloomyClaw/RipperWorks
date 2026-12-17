@@ -118,6 +118,9 @@ public sealed class ApplicationRuntime : IAsyncDisposable
     }
 
     public event EventHandler<InstanceMessage>? ActivationRequested;
+    internal UpdateWorkGate? UpdateAdmission { get; init; }
+    internal bool TryReserveOAuthForUpdate() => _nexusSession?.TryReserveForApplicationUpdate() == true;
+    internal void ReleaseOAuthForUpdate() => _nexusSession?.ReleaseApplicationUpdate();
 
     public ApplicationRuntimeState State => _state;
     public CancellationToken ApplicationCancellation =>
@@ -531,7 +534,7 @@ public sealed class ApplicationRuntime : IAsyncDisposable
         {
             maintenanceService = new RipperWorks.GameMaintenance.GameMaintenanceService(
                 new SystemGameProcessAdapter(),
-                new OrganizerGameMaintenanceManagedStateProvider(repo));
+                new OrganizerGameMaintenanceManagedStateProvider(repo)) { UpdateAdmission = UpdateAdmission };
         }
 
         _diagnosticsViewModel = new DiagnosticsViewModel(

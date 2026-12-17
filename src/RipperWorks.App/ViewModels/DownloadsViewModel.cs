@@ -700,10 +700,8 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                 result.Unchanged);
             _recordSessionEvent?.Invoke(
                 "EventDownloaderStatusRefreshCompleted",
-                string.Format(
-                    CultureInfo.InvariantCulture,
-                    "проверено {0}, найдено {1}, отсутствует {2}, " +
-                    "повреждено {3}",
+                _localization.Format(
+                    "DownloaderStatusRefreshDetails",
                     result.Checked,
                     result.Found,
                     result.Missing,
@@ -810,11 +808,8 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
                         summary.MissingIdentity);
                 _recordSessionEvent?.Invoke(
                     "EventNexusUpdateCheckCompleted",
-                    string.Format(
-                        CultureInfo.InvariantCulture,
-                        "проверено {0}, актуально {1}, обновлений {2}, " +
-                        "ручная проверка {3}, недостаточно данных {4}, " +
-                        "ошибок {5}, отменено {6}",
+                    _localization.Format(
+                        "DownloaderUpdateCheckDetails",
                         summary.Checked,
                         summary.UpToDate,
                         summary.UpdateAvailable,
@@ -943,12 +938,11 @@ public sealed class DownloadsViewModel : ObservableObject, IAsyncDisposable
             {
                 NexusUpdateCheckStatus.UpToDate or
                 NexusUpdateCheckStatus.OlderVersion =>
-                    $"{name}: установлена актуальная версия " +
-                    $"{result.CurrentFile?.Version ?? SelectedEntry.Version}",
+                    _localization.Format("DownloaderFileCurrentMessage",
+                        name, result.CurrentFile?.Version ?? SelectedEntry.Version),
                 NexusUpdateCheckStatus.UpdateAvailable =>
-                    $"{name}: доступно обновление " +
-                    $"{result.CurrentFile?.Version ?? SelectedEntry.Version} → " +
-                    $"{result.LatestFileInSameChain?.Version}",
+                    _localization.Format("DownloaderFileUpdateMessage", name,
+                        result.CurrentFile?.Version ?? SelectedEntry.Version, result.LatestFileInSameChain?.Version ?? ""),
                 NexusUpdateCheckStatus.ManualReviewRequired => $"{name}: {L("DownloaderUpdateLineageManualReview")}",
                 _ => $"{name}: {result.Message}"
             };

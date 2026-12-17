@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Http;
+using System.Reflection;
 using RipperWorks.App.ViewModels;
 using RipperWorks.Core;
 using RipperWorks.Downloader;
@@ -43,6 +44,7 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
 
     public string Name => "Settings";
     internal NexusOAuthSession? NexusSession { get; init; }
+    internal UpdateWorkGate? UpdateAdmission { get; init; }
     public RipperWorksSettings CurrentSettings =>
         Require(_session).Current;
     public LocalizationService Localization => Require(_localization);
@@ -66,7 +68,12 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
                 new AtomicJsonSettingsStore(_paths),
                 cancellationToken);
             var settings = _session.Current;
-            _localization = new LocalizationService(settings.Language);
+            Version.TryParse(typeof(LocalizationService).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion, out var applicationVersion);
+            var languageStore = new LanguagePackageStore(_paths.LanguagesDirectory, applicationVersion,
+                LocalizationService.EnglishKeys);
+            var languages = await languageStore.DiscoverAsync(cancellationToken);
+            _localization = new LocalizationService(settings.Language, languages);
             _sessionEvents = new SessionEventLog(_localization);
             _theme = new ThemeService();
             _theme.Start();
@@ -102,6 +109,17 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
                 Environment.ProcessPath,
                 _gameMaintenance,
                 _managedStateProvider);
+            _presentation.AttachLanguagePackages(languageStore, updateAdmission: UpdateAdmission);
+#if RW_LANGUAGES_ONLINE
+            var languageHttp = OfficialLanguages.LanguageCatalogHttp.CreateClient(
+#if RW_LANGUAGES_TEST_FIXTURE
+                new OfficialLanguages.SyntheticLanguageFeed(_paths.DataRoot)
+#endif
+            );
+            _presentation.LanguagePackages!.AttachOfficial(new(_paths.DataRoot, languageStore, applicationVersion,
+                languageHttp, TimeProvider.System, OfficialLanguages.OfficialLanguageCatalogService.ReadEmbeddedPin()));
+#endif
+            await _presentation.InitializeAppUpdatesAsync(_paths.DataRoot, cancellationToken);
             if (NexusSession is { } nexusSession)
                 _presentation.AttachNexusAccount(new NexusAccountPresentation(nexusSession, _localization));
             await _presentation.InitializeDownloaderSettingsAsync();
@@ -109,22 +127,31 @@ public sealed class SettingsModuleHost : ISettingsModuleBoundary
         }
         catch
         {
+            if (_presentation is not null)
+            {
+                await _presentation.StopAppUpdatesAsync();
+                await _presentation.StopLanguagePackagesAsync();
+            }
             DisposeOwnedResources();
             _stopped = true;
             throw;
         }
     }
 
-    public Task StopAsync(CancellationToken cancellationToken = default)
+    public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         if (_stopped)
-            return Task.CompletedTask;
+            return;
         _stopped = true;
         _started = false;
-        _presentation?.Dispose();
+        if (_presentation is { } presentation)
+        {
+            await presentation.StopAppUpdatesAsync();
+            await presentation.StopLanguagePackagesAsync();
+            presentation.Dispose();
+        }
         _theme?.Stop();
         _nexusApi?.ResetDisplayAccess();
-        return Task.CompletedTask;
     }
 
     public void RecordSessionEvent(

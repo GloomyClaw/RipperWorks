@@ -39,10 +39,29 @@ internal sealed class NexusOAuthSession(
     private DeferredRefresh? _deferredRefresh;
     private Task? _signOut;
     private Task? _stop;
+    private Task? _attemptExpiry;
     private NexusSignInStatus _status = new(NexusSignInState.SignedOut);
     private bool _started;
     private bool _stopping;
     private bool _durableCleanupFailed;
+    private bool _updateReserved;
+
+    internal bool TryReserveForApplicationUpdate()
+    {
+        lock (_gate)
+        {
+            if (!_started || _stopping || _updateReserved || _attempt is not null ||
+                _work.Any(task => !ReferenceEquals(task, _attemptExpiry) && !task.IsCompleted))
+                return false;
+            return _updateReserved = true;
+        }
+    }
+
+    internal void ReleaseApplicationUpdate()
+    {
+        lock (_gate)
+            _updateReserved = false;
+    }
 
     internal event Action? Changed;
     public string Name => "Nexus OAuth";
@@ -73,7 +92,7 @@ internal sealed class NexusOAuthSession(
         Uri uri;
         lock (_gate)
         {
-            if (!_started || _stopping || (_status.State is not (NexusSignInState.SignedOut or
+            if (!_started || _stopping || _updateReserved || (_status.State is not (NexusSignInState.SignedOut or
                 NexusSignInState.ReauthenticationRequired or NexusSignInState.TemporaryFailure)) ||
                 (_status.Issue is NexusSignInIssue.CleanupFailed or NexusSignInIssue.StorageFailure or NexusSignInIssue.RateLimited))
                 return null;
@@ -83,7 +102,7 @@ internal sealed class NexusOAuthSession(
             _attempt = attempt;
             _status = new(NexusSignInState.Authorizing);
             uri = NexusOAuthProtocol.Authorize(attempt.State, attempt.Verifier);
-            TrackLocked(() => ExpireAsync(generation, attempt));
+            _attemptExpiry = TrackLocked(() => ExpireAsync(generation, attempt));
         }
         RaiseChanged();
         return uri;
@@ -97,7 +116,7 @@ internal sealed class NexusOAuthSession(
         NexusSignInIssue result;
         lock (_gate)
         {
-            if (!_started || _stopping || _attempt is not { } attempt)
+            if (!_started || _stopping || _updateReserved || _attempt is not { } attempt)
                 return Task.FromResult(NexusSignInIssue.NoActiveAttempt);
             if (clock.GetElapsedTime(attempt.Started) >= NexusOAuthProtocol.AttemptLifetime)
             {
@@ -142,7 +161,7 @@ internal sealed class NexusOAuthSession(
         lock (_gate)
         {
             generation = _generation;
-            if (_stopping || !_started || caller.IsCancellationRequested)
+            if (_stopping || _updateReserved || !_started || caller.IsCancellationRequested)
                 return null;
             if (_refresh is { IsCompleted: false })
                 refresh = _refresh;
@@ -190,7 +209,7 @@ internal sealed class NexusOAuthSession(
         Task work;
         lock (_gate)
         {
-            if (!_started || _stopping)
+            if (!_started || _stopping || _updateReserved)
                 return Task.CompletedTask;
             if (_signOut is { IsCompleted: false } signOut)
                 return signOut;

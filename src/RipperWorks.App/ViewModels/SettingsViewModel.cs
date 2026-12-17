@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using RipperWorks.App.Services;
 using RipperWorks.Core;
@@ -20,6 +21,7 @@ public sealed class SettingsViewModel :
     private readonly IFolderPickerService _folderPicker;
     private readonly SettingsNxmProtocolController _nxmProtocol;
     private readonly SynchronizationContext? _uiContext;
+    private readonly ObservableCollection<ChoiceItem> _languageChoices = [];
     private SettingsGameProfileController _game = null!;
     private NexusAccountPresentation? _nexusAccount;
     private string _cyberpunk2077Root;
@@ -68,7 +70,7 @@ public sealed class SettingsViewModel :
         _downloaderTempRoot = settings.DownloaderTempRoot;
         _concurrentDownloads = settings.ConcurrentDownloads;
         _selectedNexusBrowserMode = settings.NexusBrowser;
-        _selectedLanguage = settings.Language;
+        _selectedLanguage = localization.ResolveLanguage(settings.Language);
         _selectedTheme = settings.Theme;
         BrowseGameCommand = new AsyncRelayCommand(
             () => _game.BrowseGameAsync());
@@ -80,7 +82,7 @@ public sealed class SettingsViewModel :
         LaunchGameCommand = new AsyncRelayCommand(
             () => _game.LaunchGameAsync(),
             () => _game.CanLaunch);
-        SaveCommand = new AsyncRelayCommand(SaveAsync);
+        SaveCommand = new AsyncRelayCommand(SaveAsync, () => LanguagePackages?.IsBusy != true);
         NavigateToDiagnosticsCommand = new RelayCommand(
             () => RequestNavigateDiagnostics?.Invoke());
         RegisterNxmCommand = new RelayCommand(
@@ -103,11 +105,10 @@ public sealed class SettingsViewModel :
             recordSessionEvent,
             maintenanceService,
             managedStateProvider);
-        LanguageChoices =
-        [
-            new(SupportedLanguages.Russian, _localization.Get("Russian")),
-            new(SupportedLanguages.English, _localization.Get("English"))
-        ];
+        LanguageChoices = new ReadOnlyObservableCollection<ChoiceItem>(_languageChoices);
+        _languageChoices.Add(new(SupportedLanguages.Russian, BuiltInLanguageChoice("Russian")));
+        _languageChoices.Add(new(SupportedLanguages.English, BuiltInLanguageChoice("English")));
+        RefreshLanguageChoices();
         ThemeChoices =
         [
             new(SupportedThemes.System, _localization.Get("ThemeSystem")),
@@ -120,6 +121,7 @@ public sealed class SettingsViewModel :
             new(NexusBrowserMode.External, _localization.Get("NexusBrowserExternal"))
         ];
         _localization.LanguageChanged += Localization_OnLanguageChanged;
+        _localization.PackagesChanged += Localization_OnPackagesChanged;
         _session.SnapshotChanged += OnSessionSnapshotChanged;
     }
 
@@ -134,6 +136,25 @@ public sealed class SettingsViewModel :
         private set => SetProperty(ref _currentGameProfile, value);
     }
     public LocalizationService Localization => _localization;
+    public AppUpdateViewModel? AppUpdates { get; private set; }
+    internal async Task InitializeAppUpdatesAsync(string dataRoot, CancellationToken token)
+    {
+        AppUpdates = new AppUpdateViewModel(_localization, dataRoot);
+        await AppUpdates.LoadAsync(token);
+        OnPropertyChanged(nameof(AppUpdates));
+    }
+
+    internal Task StopAppUpdatesAsync() => AppUpdates?.StopAsync() ?? Task.CompletedTask;
+    public LanguagePackageSettingsViewModel? LanguagePackages { get; private set; }
+    internal void AttachLanguagePackages(LanguagePackageStore store, Func<string?>? pickFile = null,
+        IUserDialogService? packageDialogs = null, UpdateWorkGate? updateAdmission = null)
+    {
+        LanguagePackages?.Dispose();
+        LanguagePackages = new LanguagePackageSettingsViewModel(this, store, _session, packageDialogs ?? _dialogs, pickFile, updateAdmission);
+        OnPropertyChanged(nameof(LanguagePackages));
+    }
+
+    internal Task StopLanguagePackagesAsync() => LanguagePackages?.StopAsync() ?? Task.CompletedTask;
     public object? NexusAccount => _nexusAccount;
     internal void AttachNexusAccount(NexusAccountPresentation account)
     {
@@ -187,7 +208,7 @@ public sealed class SettingsViewModel :
         get => _selectedLanguage;
         set
         {
-            if (string.IsNullOrWhiteSpace(value) || !SupportedLanguages.IsSupported(value))
+            if (value is null || !_localization.IsAvailable(value))
                 return;
             SetProperty(ref _selectedLanguage, value);
         }
@@ -208,7 +229,7 @@ public sealed class SettingsViewModel :
         private set => SetProperty(ref _statusMessage, value);
     }
 
-    public IReadOnlyList<ChoiceItem> LanguageChoices { get; private set; } = [];
+    public IReadOnlyList<ChoiceItem> LanguageChoices { get; }
     public IReadOnlyList<ChoiceItem> ThemeChoices { get; private set; } = [];
     public IReadOnlyList<NexusBrowserModeChoice> NexusBrowserChoices { get; private set; } = [];
 
@@ -273,6 +294,8 @@ public sealed class SettingsViewModel :
 
     public async Task SaveAsync()
     {
+        if (LanguagePackages?.IsBusy == true)
+            return;
         var normalizedGameRoot = SettingsSaveFlow.NormalizeOptionalPath(Cyberpunk2077Root);
         var normalizedLibraryRoot = SettingsSaveFlow.NormalizeOptionalPath(LibraryRoot);
 
@@ -373,19 +396,16 @@ public sealed class SettingsViewModel :
         DownloaderTempRoot = settings.DownloaderTempRoot;
         ConcurrentDownloads = settings.ConcurrentDownloads;
         SelectedNexusBrowserMode = settings.NexusBrowser;
-        SelectedLanguage = settings.Language;
+        SelectedLanguage = _localization.ResolveLanguage(settings.Language);
         SelectedTheme = settings.Theme;
     }
 
     private void RefreshChoices()
     {
-        foreach (var choice in LanguageChoices)
-        {
-            if (choice.Value == SupportedLanguages.Russian)
-                choice.Display = _localization.Get("Russian");
-            else if (choice.Value == SupportedLanguages.English)
-                choice.Display = _localization.Get("English");
-        }
+        LanguageChoices[0].Display = BuiltInLanguageChoice("Russian");
+        LanguageChoices[1].Display = BuiltInLanguageChoice("English");
+        foreach (var choice in LanguageChoices.Skip(2))
+            choice.Display = PackageChoice(_localization.Packages.Single(package => package.LanguageId == choice.Value));
         foreach (var choice in ThemeChoices)
         {
             if (choice.Value == SupportedThemes.System)
@@ -404,6 +424,39 @@ public sealed class SettingsViewModel :
         }
     }
 
+    private void RefreshLanguageChoices()
+    {
+        // Move the selection to the remaining choice before removing its old item.
+        if (!_localization.IsAvailable(_selectedLanguage))
+            SelectedLanguage = _localization.CurrentLanguage;
+        for (var index = _languageChoices.Count - 1; index >= 2; index--)
+            if (!_localization.IsAvailable(_languageChoices[index].Value))
+                _languageChoices.RemoveAt(index);
+
+        var position = 2;
+        foreach (var package in _localization.Packages.OrderBy(package => package.LanguageId, StringComparer.Ordinal))
+        {
+            if (position < _languageChoices.Count && _languageChoices[position].Value == package.LanguageId)
+                _languageChoices[position].Display = PackageChoice(package);
+            else
+                _languageChoices.Insert(position, new ChoiceItem(package.LanguageId, PackageChoice(package)));
+            position++;
+        }
+        OnPropertyChanged(nameof(SelectedLanguage));
+    }
+
+    private string BuiltInLanguageChoice(string key) =>
+        _localization.Format("LanguagePackageBuiltInLabel", _localization.Get(key));
+
+    private string PackageChoice(LanguagePackage package) =>
+#if RW_LANGUAGES_ONLINE
+        _localization.Format("OfficialLanguagesInstalledChoice", package.DisplayName, package.LanguageId, package.PackageVersion);
+#else
+        _localization.Format("LanguagePackageChoice", package.DisplayName, package.LanguageId);
+#endif
+
+    private void Localization_OnPackagesChanged(object? sender, EventArgs args) => RefreshLanguageChoices();
+
     private void RefreshLocalizedProperties()
     {
         foreach (var name in LocalizedPropertyNames)
@@ -416,6 +469,8 @@ public sealed class SettingsViewModel :
         if (_disposed)
             return;
         _disposed = true;
+        LanguagePackages?.Dispose();
+        _localization.PackagesChanged -= Localization_OnPackagesChanged;
         _localization.LanguageChanged -= Localization_OnLanguageChanged;
         _session.SnapshotChanged -= OnSessionSnapshotChanged;
         _nexusAccount?.Dispose();

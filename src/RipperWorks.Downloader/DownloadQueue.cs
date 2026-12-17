@@ -39,10 +39,12 @@ public sealed class DownloadQueue : IDownloadQueue
     }
 
     public event EventHandler<DownloaderEntry>? EntryChanged;
+    public UpdateWorkGate? UpdateAdmission { private get; init; }
 
     public async Task RestoreAsync(
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         ThrowIfDisposed();
         var entries = (await _repository.LoadEntriesAsync(cancellationToken))
             .ToDictionary(entry => entry.Id);
@@ -78,6 +80,7 @@ public sealed class DownloadQueue : IDownloadQueue
 
     private async Task EnqueueCoreAsync(DownloaderEntry entry, Uri downloadUri, bool transient, CancellationToken cancellationToken)
     {
+        using var admission = UpdateAdmission?.Acquire();
         ThrowIfDisposed();
         Directory.CreateDirectory(_temporaryRoot());
         var extension = Path.GetExtension(
@@ -112,6 +115,7 @@ public sealed class DownloadQueue : IDownloadQueue
         Guid entryId,
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         var job = RequireJobForOperation(entryId);
         await job.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -135,6 +139,7 @@ public sealed class DownloadQueue : IDownloadQueue
         Guid entryId,
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         var job = RequireJobForOperation(entryId);
         await job.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -163,6 +168,7 @@ public sealed class DownloadQueue : IDownloadQueue
         Guid entryId,
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         var job = RequireJobForOperation(entryId);
         await job.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -232,10 +238,15 @@ public sealed class DownloadQueue : IDownloadQueue
         Uri uri,
         DownloaderDownloadRecord record)
     {
+        var admission = UpdateAdmission?.Acquire();
         var run = new DownloadQueueWorkerRun(entry, uri, record);
         job.Current = run;
         run.Task = Task.Run(
-            () => RunOwnedAsync(run),
+            async () =>
+            {
+                using (admission)
+                    await RunOwnedAsync(run).ConfigureAwait(false);
+            },
             CancellationToken.None);
     }
 

@@ -155,21 +155,20 @@ public sealed class NexusUpdateTooltipConverter : IMultiValueConverter
     {
         var current = Display(values.ElementAtOrDefault(0));
         var available = Display(values.ElementAtOrDefault(1));
+        var localization = values.ElementAtOrDefault(4) as LocalizationService;
         var checkedAt = values.ElementAtOrDefault(2) is
             DateTimeOffset timestamp
                 ? timestamp.ToLocalTime().ToString(
                     "g",
-                    CultureInfo.CurrentCulture)
+                    localization?.Culture ?? CultureInfo.CurrentCulture)
                 : "—";
         var message = values.ElementAtOrDefault(3)?.ToString() ??
             string.Empty;
-        var localization = values.ElementAtOrDefault(4) as
-            LocalizationService;
         if (values.ElementAtOrDefault(5) is NexusUpdateCheckStatus.ManualReviewRequired)
             message = localization?.Get("DownloaderUpdateLineageManualReview") ??
                 "The exact Nexus file lineage could not be verified. Check it manually on Nexus.";
         return string.Format(
-            culture,
+            localization?.Culture ?? culture,
             localization?.Get("DownloaderUpdateTooltip") ??
             "Текущая версия: {0}\nДоступная версия: {1}\n" +
             "Последняя проверка: {2}\n{3}",
@@ -231,7 +230,7 @@ public static class DownloaderUpdateStatusPresentation
         }
         return presentationStatus == NexusUpdateCheckStatus.UpdateAvailable
             ? string.Format(
-                CultureInfo.CurrentCulture,
+                localization?.Culture ?? CultureInfo.CurrentCulture,
                 template,
                 string.IsNullOrWhiteSpace(availableVersion)
                     ? "—"

@@ -9,6 +9,14 @@
     <RootNamespace>RipperWorks.App</RootNamespace>
     <Product>RipperWorks</Product>
     <Title>RipperWorks</Title>
+    <RipperWorksUpdateProfile Condition="'$(RipperWorksUpdateProfile)' == ''">Disabled</RipperWorksUpdateProfile>
+    <DefineConstants Condition="'$(RipperWorksUpdateProfile)' == 'NotificationOnly' Or '$(RipperWorksUpdateProfile)' == 'Full'">$(DefineConstants);RW_UPDATES_ONLINE</DefineConstants>
+    <DefineConstants Condition="'$(RipperWorksUpdateProfile)' == 'Full'">$(DefineConstants);RW_UPDATES_FULL</DefineConstants>
+    <StartupObject Condition="'$(RipperWorksUpdateProfile)' == 'Full'">RipperWorks.App.Services.AppUpdates.AppUpdateBoot</StartupObject>
+    <DefineConstants Condition="'$(RipperWorksUpdateProfile)' == 'Full' And '$(RipperWorksSyntheticUpdateFixture)' == 'true'">$(DefineConstants);RW_UPDATES_TEST_FIXTURE</DefineConstants>
+    <RipperWorksLanguageProfile Condition="'$(RipperWorksLanguageProfile)' == ''">LocalOnly</RipperWorksLanguageProfile>
+    <DefineConstants Condition="'$(RipperWorksLanguageProfile)' == 'Online'">$(DefineConstants);RW_LANGUAGES_ONLINE</DefineConstants>
+    <DefineConstants Condition="'$(RipperWorksLanguageProfile)' == 'Online' And '$(RipperWorksSyntheticLanguageFixture)' == 'true'">$(DefineConstants);RW_LANGUAGES_TEST_FIXTURE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\RipperWorks.ico" />
@@ -23,4 +31,28 @@
     <ProjectReference Include="..\RipperWorks.Organizer\RipperWorks.Organizer.csproj" />
     <ProjectReference Include="..\RipperWorks.GameMaintenance\RipperWorks.GameMaintenance.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(RipperWorksUpdateProfile)' == 'Disabled'">
+    <Compile Remove="Services\AppUpdates\Online\**\*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RipperWorksUpdateProfile)' != 'Full'">
+    <Compile Remove="Services\AppUpdates\Full\**\*.cs" />
+    <Compile Remove="ViewModels\AppUpdateViewModel.Full.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RipperWorksUpdateProfile)' == 'Full' And '$(RipperWorksUpdatePublicKey)' != ''">
+    <EmbeddedResource Include="$(RipperWorksUpdatePublicKey)" LogicalName="RipperWorks.Update.TrustedKey" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RipperWorksLanguageProfile)' != 'Online'">
+    <Compile Remove="Services\OfficialLanguages\**\*.cs;ViewModels\OfficialLanguageSettingsViewModel.cs;Views\OfficialLanguagePanel.xaml.cs" />
+    <Page Remove="Views\OfficialLanguagePanel.xaml" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RipperWorksLanguageProfile)' == 'Online' And '$(RipperWorksLanguagePublicKey)' != ''">
+    <EmbeddedResource Include="$(RipperWorksLanguagePublicKey)" LogicalName="RipperWorks.Languages.TrustedKey" />
+  </ItemGroup>
+  <Target Name="ValidateAppUpdateProfile" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(RipperWorksUpdateProfile)' != 'Disabled' And '$(RipperWorksUpdateProfile)' != 'NotificationOnly' And '$(RipperWorksUpdateProfile)' != 'Full'" Text="Unknown RipperWorks update distribution profile." />
+    <Error Condition="'$(RipperWorksUpdateProfile)' != 'Full' And '$(RipperWorksUpdatePublicKey)' != ''" Text="Only a Full distribution can pin an application update key." />
+    <Error Condition="'$(RipperWorksLanguageProfile)' != 'LocalOnly' And '$(RipperWorksLanguageProfile)' != 'Online'" Text="Unknown RipperWorks language distribution profile." />
+    <Error Condition="'$(RipperWorksLanguageProfile)' != 'Online' And ('$(RipperWorksLanguagePublicKey)' != '' Or '$(RipperWorksSyntheticLanguageFixture)' == 'true')" Text="Local-only language distributions cannot pin a catalog key or include a fixture." />
+    <Error Condition="'$(RipperWorksSyntheticLanguageFixture)' == 'true' And '$(RipperWorksLanguagePublicKey)' == ''" Text="An isolated language fixture requires its synthetic key pin." />
+  </Target>
 </Project>

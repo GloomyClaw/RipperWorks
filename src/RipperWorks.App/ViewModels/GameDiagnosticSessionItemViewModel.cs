@@ -140,9 +140,7 @@ public sealed class GameDiagnosticSessionItemViewModel : ObservableObject
     private static string FormatDateTime(string? localStr, DateTimeOffset? utcTime, LocalizationService localization, bool withSeconds)
     {
         var formats = new[] { "yyyy-MM-dd HH:mm:ss.fff", "yyyy-MM-dd HH:mm:ss", "yyyyMMdd-HHmmss-fff", "yyyyMMdd-HHmmss" };
-        var culture = localization.CurrentLanguage == SupportedLanguages.Russian
-            ? CultureInfo.GetCultureInfo("ru-RU")
-            : CultureInfo.GetCultureInfo("en-US");
+        var culture = localization.Culture;
 
         if (!string.IsNullOrWhiteSpace(localStr) &&
             DateTime.TryParseExact(localStr, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))

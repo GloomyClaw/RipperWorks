@@ -7,6 +7,7 @@ public sealed class LibraryArchiveDeletionService
     private readonly OrganizerRepository _repository;
     private readonly ModRemovalService _removal;
     private readonly Action<string>? _technicalWarning;
+    public UpdateWorkGate? UpdateAdmission { private get; init; }
 
     public LibraryArchiveDeletionService(
         OrganizerRepository repository,
@@ -26,6 +27,7 @@ public sealed class LibraryArchiveDeletionService
         CancellationToken cancellationToken = default,
         ModifiedFilesAuthorization? authorizedModifiedFiles = null)
     {
+        using var admission = UpdateAdmission?.Acquire();
         var archive = (await _repository.LoadPackagesAsync(
                 presentOnly: false,
                 cancellationToken))

@@ -185,9 +185,7 @@ public sealed class AtomicJsonSettingsStore : IRipperWorksSettingsStore
             NexusBrowser = Enum.IsDefined(settings.NexusBrowser)
                 ? settings.NexusBrowser
                 : NexusBrowserMode.Internal,
-            Language = SupportedLanguages.IsSupported(settings.Language)
-                ? settings.Language
-                : SupportedLanguages.Russian,
+            Language = SupportedLanguages.Normalize(settings.Language) ?? SupportedLanguages.Russian,
             Theme = SupportedThemes.IsSupported(settings.Theme)
                 ? settings.Theme
                 : SupportedThemes.System

@@ -1,16 +1,14 @@
 # Changelog
 
-## v1.0.5 — branding and portable distribution
+## v1.0.6 — application updates and language packages
 
-[Download](https://github.com/GloomyClaw/RipperWorks/releases/tag/v1.0.5) · [Русский](#русский)
+- The Full updater checks official stable GitHub releases and verifies signed metadata, archive bytes and the complete program-file inventory. Installation requires separate consent, waits for a verified shutdown, and preserves the previous launch path. Interrupted replacement is recoverable; rollback is available only when the previous state can be verified and safely restored.
+- Language packages can be imported, updated and removed locally. The independent Online profile verifies the signed catalog and exact package bytes. Eight official packs complement the two built-in languages. Selection persists; supported screens switch without restarting and missing strings fall back to English.
+- Install this first updater-capable release manually: v1.0.5 cannot update itself. Distribution of Full + Online through Nexus remains subject to Nexus review.
 
-- Added the branded, multi-resolution application icon to the executable and main window.
-- Reorganized the self-contained Windows x64 package: `RipperWorks.exe` at the root, application files and the .NET runtime in `app/`, and third-party notices in `licenses/`.
-- Added a reproducible packaging workflow using the standard .NET apphost, without a separate launcher or single-file bundling.
-- No changes to application functionality, database schemas or dependency versions.
-- Targeted release checks covered startup, paths with spaces and Cyrillic characters, shortcuts, IPC, WPF, WebView2 and offline OAuth/NXM argument handling. The full 2,240-test regression belongs to v1.0.4; it was not repeated for this packaging update.
+## v1.0.5 — branding and portable layout
 
-When upgrading, extract the new archive into a separate folder and use the new root executable. Keep your user data and mod library intact. Re-register the NXM handler if needed.
+- Added the RipperWorks icon and reorganized the self-contained Windows x64 ZIP around a single `RipperWorks.exe`, with runtime files and license notices in separate folders.
 
 ## v1.0.4 — first stable public binary release
 
@@ -44,17 +42,15 @@ The security review covered the shipped components and used API paths. SharpComp
 
 ## Русский
 
-## v1.0.5 — фирменная иконка и портативная поставка
+## v1.0.6 — обновления приложения и языковые пакеты
 
-[Скачать](https://github.com/GloomyClaw/RipperWorks/releases/tag/v1.0.5)
+- Обновлятор Full проверяет официальные стабильные релизы GitHub, подпись метаданных, байты архива и полный список программных файлов. Установка требует отдельного согласия и подтверждённого завершения приложения; прежний путь запуска сохраняется. Прерванную замену можно восстановить; откат возможен только при проверенном и безопасно восстанавливаемом предыдущем состоянии.
+- Языковые пакеты можно импортировать, обновлять и удалять локально. Независимый профиль Online проверяет подпись каталога и точные байты пакетов. Восемь официальных пакетов дополняют два встроенных языка. Выбор сохраняется, поддерживаемые экраны переключаются без перезапуска, пропущенные строки берутся из английского словаря.
+- Первый выпуск с обновлятором необходимо установить вручную: v1.0.5 не обновляет себя. Распространение Full + Online на Nexus зависит от решения площадки.
 
-- Фирменная многоразмерная иконка добавлена в EXE и главное окно.
-- Упорядочена автономная поставка Windows x64: в корне `RipperWorks.exe`, файлы приложения и среда .NET в `app/`, уведомления и лицензии в `licenses/`.
-- Добавлен воспроизводимый сценарий упаковки на штатном .NET apphost без отдельного лаунчера и объединения библиотек в один файл.
-- Функциональность, схемы баз данных и версии зависимостей не изменены.
-- Целевые проверки охватывали запуск, пути с пробелами и кириллицей, ярлыки, IPC, WPF, WebView2 и офлайн-передачу аргументов OAuth/NXM. Полная регрессия из 2240 тестов относится к v1.0.4 и для этого обновления не повторялась.
+## v1.0.5 — фирменная иконка и переносимая поставка
 
-При обновлении распакуйте новый архив в отдельную папку и используйте новый корневой EXE. Сохраните пользовательские данные и библиотеку модов. При необходимости повторно зарегистрируйте обработчик NXM.
+- Добавлена иконка RipperWorks. В корне автономной поставки Windows x64 оставлен один `RipperWorks.exe`; runtime и уведомления о лицензиях помещены в отдельные каталоги.
 
 ## v1.0.4 — первый стабильный публичный бинарный релиз
 

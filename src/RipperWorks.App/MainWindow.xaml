@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:RipperWorks.App.Views"
         Title="RipperWorks"
+        Language="{Binding UiLanguage}"
         Icon="Assets/RipperWorks.ico"
         Width="1280"
         Height="760"
@@ -27,6 +28,7 @@
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource DividerBrush}"
                 BorderThickness="0,0,0,1">
+            <StackPanel>
             <Grid Margin="12,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -70,6 +72,14 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </Grid>
+            <DockPanel Margin="12,0,12,6"
+                       Visibility="{Binding Settings.AppUpdates.HasNotification, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Button x:Name="AppUpdateBannerButton" DockPanel.Dock="Right"
+                        Content="{Binding Settings.AppUpdates.Heading}" Click="AppUpdateBanner_OnClick" />
+                <TextBlock Text="{Binding Settings.AppUpdates.Available}" VerticalAlignment="Center"
+                           Style="{StaticResource SecondaryTextStyle}" />
+            </DockPanel>
+            </StackPanel>
         </Border>
 
         <!-- Stage 2.1 legacy library layout retained only as commented
@@ -718,6 +728,7 @@
                                               ItemsSource="{Binding Settings.LanguageChoices}"
                                               DisplayMemberPath="Display"
                                               SelectedValuePath="Value"
+                                              ToolTip="{Binding SelectedItem.Display, RelativeSource={RelativeSource Self}}"
                                               SelectedValue="{Binding Settings.SelectedLanguage}" />
                                 </StackPanel>
                                 <StackPanel Width="220"
@@ -731,6 +742,59 @@
                                               SelectedValue="{Binding Settings.SelectedTheme}" />
                                 </StackPanel>
                             </StackPanel>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="InstallLanguagePackageButton"
+                                        Margin="0,0,8,4"
+                                        Content="{Binding Settings.LanguagePackages.InstallLabel}"
+                                        Command="{Binding Settings.LanguagePackages.InstallCommand}" />
+                                <Button x:Name="RemoveLanguagePackageButton"
+                                        Margin="0,0,0,4"
+                                        Content="{Binding Settings.LanguagePackages.RemoveLabel}"
+                                        Command="{Binding Settings.LanguagePackages.RemoveCommand}" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding Settings.LanguagePackages.Status}"
+                                       TextWrapping="Wrap"
+                                       Style="{StaticResource SecondaryTextStyle}" />
+                            <ContentControl x:Name="OfficialLanguageHost" Visibility="Collapsed"
+                                            HorizontalContentAlignment="Stretch" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="AppUpdatesCard" Style="{StaticResource CardStyle}"
+                            DataContext="{Binding Settings.AppUpdates}">
+                        <StackPanel>
+                            <TextBlock x:Name="AppUpdateHeading" Text="{Binding Heading}" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock Text="{Binding Installed}" Margin="0,8,0,4" />
+                            <StackPanel Visibility="{Binding Online, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <CheckBox Content="{Binding AutoCheckLabel}" IsChecked="{Binding AutoCheck, Mode=OneWay}"
+                                          Command="{Binding ToggleAutoCheckCommand}" Margin="0,4,0,6" />
+                                <TextBlock Text="{Binding LastCheck}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" />
+                                <Button x:Name="AppUpdateCheckButton" Content="{Binding CheckLabel}"
+                                        Command="{Binding CheckCommand}" HorizontalAlignment="Left" Margin="0,6,0,4" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasRelease, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Available}" TextWrapping="Wrap" Margin="0,8,0,4" />
+                                <TextBlock Text="{Binding PackageSize}" TextWrapping="Wrap" />
+                                <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock Text="{Binding Notes}" TextWrapping="Wrap" />
+                                </ScrollViewer>
+                                <Button Content="{Binding RemindLabel}" Command="{Binding RemindCommand}"
+                                        HorizontalAlignment="Left" Margin="0,6,0,4" />
+                                <WrapPanel Visibility="{Binding Full, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Button x:Name="AppUpdatePrepareButton" Content="{Binding PrepareLabel}"
+                                            Command="{Binding PrepareCommand}" Margin="0,0,8,4" />
+                                    <Button Content="{Binding CancelLabel}" Command="{Binding CancelCommand}" Margin="0,0,0,4" />
+                                </WrapPanel>
+                                <ProgressBar Height="16" Maximum="100" Value="{Binding Progress, Mode=OneWay}"
+                                             Visibility="{Binding IsPreparing, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding CanShowApply, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding PreparedVersion}" />
+                                <Button x:Name="AppUpdateApplyButton" Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}"
+                                        HorizontalAlignment="Left" Margin="0,6,0,4" />
+                            </StackPanel>
+                            <Button Content="{Binding OpenLabel}" Command="{Binding OpenReleaseCommand}"
+                                    HorizontalAlignment="Left" Margin="0,6,0,4" />
+                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" />
                         </StackPanel>
                     </Border>
                     <StackPanel Margin="0,20,0,0"

@@ -76,6 +76,7 @@ public sealed class LibraryModuleHost : ILibraryModuleBoundary
     }
 
     public string Name => "Library";
+    internal UpdateWorkGate? UpdateAdmission { get; init; }
     public LibraryViewModel Presentation => RequirePresentation();
 
     public async Task StartAsync(
@@ -122,7 +123,7 @@ public sealed class LibraryModuleHost : ILibraryModuleBoundary
             removal,
             message => _logger.Log(
                 "LibraryArchiveDeletion",
-                new InvalidOperationException(message)));
+                new InvalidOperationException(message))) { UpdateAdmission = UpdateAdmission };
         var relations = new PackageRelationService(_organizerRepository);
         var coordinatorSessionEvents =
             CreateCoordinatorSessionEventRecorder(
@@ -134,7 +135,7 @@ public sealed class LibraryModuleHost : ILibraryModuleBoundary
             relations,
             _organizerRepository,
             coordinatorSessionEvents,
-            archiveSwitch);
+            archiveSwitch) { UpdateAdmission = UpdateAdmission };
         _mutations = mutations;
         var libraryWindows = new LibraryWindowService(
             exception => _logger.Log("InstallationProgressUi", exception));
@@ -267,13 +268,12 @@ public sealed class LibraryModuleHost : ILibraryModuleBoundary
                 _settings.Dialogs.ShowError(details);
                 continue;
             }
-            var english = _settings.Localization.CurrentLanguage ==
-                SupportedLanguages.English;
+            var localization = _settings.Localization;
             if (!_settings.Dialogs.Confirm(
                     details,
-                    english ? "Recovery required" : "Требуется восстановление",
-                    english ? "Cancel" : "Отмена",
-                    english ? "Restore proven state" : "Восстановить доказанное состояние"))
+                    localization.Get("LibraryRecoveryRequired"),
+                    localization.Get("Cancel"),
+                    localization.Get("LibraryRecoveryRestoreProven")))
             {
                 continue;
             }

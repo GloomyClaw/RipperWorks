@@ -17,6 +17,14 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+#if RW_LANGUAGES_ONLINE
+        var officialLanguages = new OfficialLanguagePanel();
+        // Inherit the host's data context, which may be assigned after construction.
+        officialLanguages.SetBinding(DataContextProperty, new System.Windows.Data.Binding("DataContext.Settings.LanguagePackages.Official")
+            { Source = this });
+        OfficialLanguageHost.Content = officialLanguages;
+        OfficialLanguageHost.Visibility = Visibility.Visible;
+#endif
         NexusBrowser.IsVisibleChanged += NexusBrowser_OnIsVisibleChanged;
         Closed += MainWindow_OnClosed;
     }
@@ -26,6 +34,19 @@ public partial class MainWindow : Window
         base.OnActivated(e);
         if (DataContext is MainWindowViewModel viewModel)
             viewModel.Settings.RefreshLaunchAvailability();
+    }
+
+    protected override void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        if (DataContext is MainWindowViewModel vm)
+            vm.Settings?.AppUpdates?.ScheduleStartupCheck();
+    }
+
+    private void AppUpdateBanner_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.SelectedNavigation = vm.Navigation.Single(item => item.Key == "Settings");
     }
 
     private async void NexusBrowser_OnIsVisibleChanged(

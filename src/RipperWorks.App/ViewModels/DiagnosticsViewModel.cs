@@ -254,9 +254,9 @@ public sealed class DiagnosticsViewModel : ObservableObject, IDisposable
     public string OpenLibraryFolderLabel => _localization.Get("OpenLibraryFolder");
     public string OpenLogsFolderLabel => _localization.Get("OpenLogsFolder");
     public string CopyStateLabel => _localization.Get("CopyDiagnosticsState");
-    public string DumpLibrarySelectionTraceLabel => _localization.CurrentLanguage == SupportedLanguages.English ? "Save Library selection trace" : "Сохранить трассировку выбора Библиотеки";
+    public string DumpLibrarySelectionTraceLabel => _localization.Get("DiagnosticsSaveSelectionTrace");
     public string RecoveryRequiredText => _localization.Get("DiagnosticsRecoveryRequired");
-    public string RequestRecoveryLabel => _localization.CurrentLanguage == SupportedLanguages.English ? "Inspect and recover" : "Проверить и восстановить";
+    public string RequestRecoveryLabel => _localization.Get("DiagnosticsInspectAndRecover");
     public string RipperWorksTabLabel => _localization.Get("DiagnosticsRipperWorksTab");
     public string GameSessionTabLabel => _localization.Get("DiagnosticsGameSessionTab");
     public string DiagnosticSourcesHeader => _localization.Get("DiagnosticSources");

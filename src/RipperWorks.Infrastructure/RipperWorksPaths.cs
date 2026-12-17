@@ -34,6 +34,7 @@ public sealed class RipperWorksPaths
     public string LogsDirectory => Path.Combine(DataRoot, "Logs");
     public string TempDirectory => Path.Combine(DataRoot, "Temp");
     public string WebView2Directory => Path.Combine(DataRoot, "WebView2");
+    public string LanguagesDirectory => Path.Combine(DataRoot, "Languages");
     public string ContentDirectory => Path.Combine(DataRoot, "Content");
     public string StagingDirectory => Path.Combine(DataRoot, "Staging");
     public string DownloaderDatabasePath =>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using RipperWorks.Core;
 
 namespace RipperWorks.App.Services;
@@ -20,6 +21,119 @@ public sealed class LocalizationService
             ["Diagnostics"] = "Диагностика",
             ["Logs"] = "Журнал",
             ["Settings"] = "Настройки",
+            ["AppUpdatesHeading"] = "Обновления RipperWorks",
+            ["AppUpdatesInstalled"] = "Установленная версия: {0}",
+            ["AppUpdatesAvailable"] = "Доступна версия {0}",
+            ["AppUpdatesLastCheck"] = "Последняя успешная проверка: {0}",
+            ["AppUpdatesSize"] = "Размер архива: {0} байт",
+            ["AppUpdatesCheck"] = "Проверить обновления приложения",
+            ["AppUpdatesChecking"] = "Проверка обновлений приложения…",
+            ["AppUpdatesAutoCheck"] = "Автоматически проверять обновления при запуске",
+            ["AppUpdatesRemind"] = "Напомнить позже",
+            ["AppUpdatesOpenProject"] = "Открыть официальный репозиторий GitHub",
+            ["AppUpdatesOpenRelease"] = "Открыть релиз на GitHub",
+            ["AppUpdatesOpenFailed"] = "Не удалось открыть GitHub в браузере.",
+            ["AppUpdatesCurrent"] = "Более новая стабильная версия не найдена.",
+            ["AppUpdatesRateLimited"] = "GitHub ограничил частоту запросов. Попробуйте позже.",
+            ["AppUpdatesTimedOut"] = "GitHub не ответил вовремя. Повторите проверку позже.",
+            ["AppUpdatesOffline"] = "Не удалось подключиться к GitHub. Состояние обновления неизвестно.",
+            ["AppUpdatesInvalidResponse"] = "Не удалось подтвердить метаданные официального релиза.",
+            ["AppUpdatesStorageError"] = "Не удалось сохранить параметры обновления приложения.",
+            ["AppUpdatesPrepare"] = "Скачать и проверить обновление",
+            ["AppUpdatesPrepareQuestion"] = "Скачать полный архив RipperWorks {0} для проверки? Установленная программа пока не изменится.",
+            ["AppUpdatesPreparing"] = "Скачивание и проверка обновления…",
+            ["AppUpdatesPrepared"] = "Архив подписан и проверен. Он не применён к установленной программе.",
+            ["AppUpdatesApply"] = "Установить обновление и перезапустить",
+            ["AppUpdatesPreparedVersion"] = "Подготовлена версия {0}.",
+            ["AppUpdatesApplyQuestion"] = "Установить проверенную версию {0}? RipperWorks должен штатно завершить работу и перезапуститься.",
+            ["AppUpdatesCheckingInstallation"] = "Проверка установленной программы и готовности к перезапуску…",
+            ["AppUpdatesBusy"] = "RipperWorks занят. Дождитесь завершения загрузок, игровых операций или авторизации, затем повторите.",
+            ["AppUpdatesRestarting"] = "Завершение работы для установки проверенного обновления…",
+            ["AppUpdatesApplied"] = "Обновление успешно установлено.",
+            ["AppUpdatesRestored"] = "Обновление не применено. Предыдущая версия восстановлена.",
+            ["AppUpdatesApplyRefused"] = "Установка обновления не началась. Проверьте доступ к папке программы или откройте официальный релиз для ручного обновления.",
+            ["AppUpdatesSelectionChanged"] = "GitHub больше не подтверждает это обновление как текущий неизменяемый релиз. Проверьте обновления снова.",
+            ["AppUpdatesTransactionLimit"] = "Достигнут лимит сохранённых транзакций обновления. Не удаляйте их без проверки.",
+            ["AppUpdatesRecoveryPending"] = "Предыдущее обновление требует восстановления. Не удаляйте резервную копию программы.",
+            ["AppUpdatesCanceled"] = "Скачивание обновления отменено.",
+            ["AppUpdatesUntrusted"] = "Не удалось подтвердить подпись, источник или содержимое обновления.",
+            ["AppUpdatesNoSpace"] = "Недостаточно места для безопасной подготовки обновления.",
+            ["AppUpdatesManualOnly"] = "Для этой установки доступно только ручное обновление с официальной страницы GitHub.",
+            ["LanguagePackageInstall"] = "Установить или обновить из файла…",
+            ["LanguagePackageRemove"] = "Удалить пакет выбранного языка",
+            ["LanguagePackageRemoveConfirm"] = "Удалить языковой пакет «{0}»?",
+            ["LanguagePackageBuiltInLabel"] = "{0} (встроенный)",
+            ["LanguagePackageChoice"] = "{0} ({1})",
+            ["LanguagePackageInstalled"] = "Установлен пакет {0}, версия {1}.",
+            ["LanguagePackageIgnoredStrings"] = " Пропущено строк: {0}. Для них используется английский текст.",
+            ["LanguagePackageRemoved"] = "Языковой пакет удалён.",
+            ["LanguagePackageSettingsError"] = "Пакет удалён, но не удалось сохранить выбор языка. Сейчас используется английский.",
+            ["LanguagePackageInvalidJson"] = "Неверный JSON или кодировка UTF-8.",
+            ["LanguagePackageUpdateBusy"] = "Дождитесь завершения обновления приложения.",
+            ["OfficialLanguagesHeading"] = "Официальные языковые пакеты",
+            ["OfficialLanguagesCurrentLanguage"] = "Текущий язык: {0}",
+            ["OfficialLanguagesInstalledChoice"] = "{0} ({1}) — v{2}",
+            ["OfficialLanguagesRefresh"] = "Обновить список языков",
+            ["OfficialLanguagesInstall"] = "Скачать и установить язык",
+            ["OfficialLanguagesUpdate"] = "Обновить выбранный пакет",
+            ["OfficialLanguagesCancel"] = "Отменить",
+            ["OfficialLanguagesNotLoaded"] = "Обновите список, чтобы получить подписанный каталог. Пакеты не скачиваются автоматически.",
+            ["OfficialLanguagesVerified"] = "Каталог проверен при последнем запросе. Перед установкой запись проверяется повторно.",
+            ["OfficialLanguagesEmpty"] = "Проверенный официальный каталог пуст.",
+            ["OfficialLanguagesBusy"] = "Другая операция с языковыми пакетами ещё не завершена.",
+            ["OfficialLanguagesWorking"] = "Проверка каталога или скачивание пакета…",
+            ["OfficialLanguagesInstalled"] = "Пакет установлен. Выбор языка не изменён.",
+            ["OfficialLanguagesCancelled"] = "Операция отменена. Обновите список перед повторной попыткой.",
+            ["OfficialLanguagesKeyUnavailable"] = "В этой сборке нет действительного ключа каталога. Установка из файла по-прежнему доступна.",
+            ["OfficialLanguagesOffline"] = "Не удалось подключиться к GitHub. Доступность языков не проверена.",
+            ["OfficialLanguagesTimeout"] = "Запрос не завершился вовремя. Повторите проверку позже.",
+            ["OfficialLanguagesRateLimited"] = "GitHub временно ограничил число запросов. Повторите позже.",
+            ["OfficialLanguagesUnavailable"] = "Официальный каталог недоступен. Список языков не обновлён.",
+            ["OfficialLanguagesUnsafeRoute"] = "Получен ответ с недопустимого адреса или с перенаправлением.",
+            ["OfficialLanguagesTooLarge"] = "Ответ превышает безопасный предел размера.",
+            ["OfficialLanguagesStaleOrigin"] = "GitHub не подтвердил актуальность ответа. Проверьте часы системы и попробуйте позже.",
+            ["OfficialLanguagesInvalidCatalog"] = "Некорректный формат или содержимое официального каталога.",
+            ["OfficialLanguagesBadSignature"] = "Не удалось подтвердить подпись официального каталога.",
+            ["OfficialLanguagesReplay"] = "Отклонён устаревший или изменённый каталог.",
+            ["OfficialLanguagesDowngrade"] = "Каталог пытается заменить ранее подтверждённую версию пакета.",
+            ["OfficialLanguagesSelectionChanged"] = "Выбранный пакет изменился или больше не доступен. Обновите список.",
+            ["OfficialLanguagesBadPackage"] = "Скачанный файл не соответствует подписанному каталогу или формату пакета.",
+            ["OfficialLanguagesStorage"] = "Не удалось безопасно сохранить каталог или пакет. Проверьте доступ и свободное место.",
+            ["OfficialLanguagesConflict"] = "Установленный пакет изменился после выбора. Ничего не было перезаписано.",
+            ["OfficialLanguagesEntryTitle"] = "{0} — {1} ({2})",
+            ["OfficialLanguagesEntryInfo"] = "Версия {0} · {1} байт · {2} · {3}",
+            ["OfficialLanguagesCoverage"] = "Переведено {0} из {1} ключей каталога",
+            ["OfficialLanguagesCoverageUnknown"] = "Полнота не указана",
+            ["OfficialLanguagesNotInstalled"] = "Не установлен",
+            ["OfficialLanguagesLocalVersion"] = "Локальный пакет {0}",
+            ["OfficialLanguagesInstalledVersion"] = "Официальный пакет {0}",
+            ["OfficialLanguagesIncompatible"] = "Несовместим с этой версией приложения",
+            ["OfficialLanguagesCompatible"] = "Совместим",
+            ["OfficialLanguagesUpdateAvailable"] = "Доступно обновление",
+            ["OfficialLanguagesInstallConfirm"] = "Скачать и установить официальный пакет «{0}», версия {1} ({2} байт)?",
+            ["OfficialLanguagesReplaceLocalConfirm"] = "Заменить ваш локальный перевод официальным пакетом «{0}», версия {1} ({2} байт)? Это перезапишет установленный перевод.",
+            ["LanguagePackageInvalidMetadata"] = "В файле отсутствуют обязательные поля или неверен их формат.",
+            ["LanguagePackageDuplicateKey"] = "В файле есть повторяющиеся ключи.",
+            ["LanguagePackageUnsupportedFormat"] = "Версия формата языкового пакета не поддерживается.",
+            ["LanguagePackageIncompatible"] = "Пакет несовместим с версией приложения или схемой ключей.",
+            ["LanguagePackageBuiltIn"] = "Встроенные языки нельзя заменять или удалять.",
+            ["LanguagePackageLimits"] = "Превышено ограничение размера или количества языковых пакетов либо строк.",
+            ["LanguagePackageUnsafePath"] = "Необходим обычный локальный файл без перенаправлений.",
+            ["LanguagePackageStorageError"] = "Не удалось прочитать или изменить файл языкового пакета.",
+            ["LanguagePackageOlderVersion"] = "Для обновления выберите пакет с более новой версией.",
+            ["DiagnosticsSaveSelectionTrace"] = "Сохранить трассировку выбора Библиотеки",
+            ["DiagnosticsInspectAndRecover"] = "Проверить и восстановить",
+            ["LibraryRecoveryRequired"] = "Требуется восстановление",
+            ["LibraryRecoveryRestoreProven"] = "Восстановить доказанное состояние",
+            ["DownloaderStatusRefreshDetails"] = "проверено {0}, найдено {1}, отсутствует {2}, повреждено {3}",
+            ["DownloaderUpdateCheckDetails"] = "проверено {0}, актуально {1}, обновлений {2}, ручная проверка {3}, недостаточно данных {4}, ошибок {5}, отменено {6}",
+            ["DownloaderFileCurrentMessage"] = "{0}: установлена актуальная версия {1}",
+            ["DownloaderFileUpdateMessage"] = "{0}: доступно обновление {1} → {2}",
+            ["ByteUnit0"] = "Б",
+            ["ByteUnit1"] = "КБ",
+            ["ByteUnit2"] = "МБ",
+            ["ByteUnit3"] = "ГБ",
+            ["ByteUnit4"] = "ТБ",
             ["Help"] = "Справка",
             ["Placeholder"] = "Раздел будет добавлен на следующем этапе.",
             ["Refresh"] = "Обновить",
@@ -1106,6 +1220,119 @@ public sealed class LocalizationService
             ["Diagnostics"] = "Diagnostics",
             ["Logs"] = "Log",
             ["Settings"] = "Settings",
+            ["AppUpdatesHeading"] = "RipperWorks updates",
+            ["AppUpdatesInstalled"] = "Installed version: {0}",
+            ["AppUpdatesAvailable"] = "Version {0} is available",
+            ["AppUpdatesLastCheck"] = "Last successful check: {0}",
+            ["AppUpdatesSize"] = "Archive size: {0} bytes",
+            ["AppUpdatesCheck"] = "Check for app updates",
+            ["AppUpdatesChecking"] = "Checking for app updates…",
+            ["AppUpdatesAutoCheck"] = "Automatically check for updates at startup",
+            ["AppUpdatesRemind"] = "Remind me later",
+            ["AppUpdatesOpenProject"] = "Open the official GitHub repository",
+            ["AppUpdatesOpenRelease"] = "Open release on GitHub",
+            ["AppUpdatesOpenFailed"] = "Could not open GitHub in the browser.",
+            ["AppUpdatesCurrent"] = "No newer stable version was found.",
+            ["AppUpdatesRateLimited"] = "GitHub limited the request rate. Try again later.",
+            ["AppUpdatesTimedOut"] = "GitHub did not respond in time. Check again later.",
+            ["AppUpdatesOffline"] = "Could not reach GitHub. Update availability is unknown.",
+            ["AppUpdatesInvalidResponse"] = "Could not verify the official release metadata.",
+            ["AppUpdatesStorageError"] = "Could not save application update preferences.",
+            ["AppUpdatesPrepare"] = "Download and verify update",
+            ["AppUpdatesPrepareQuestion"] = "Download the full RipperWorks {0} archive for verification? The installed application will not change yet.",
+            ["AppUpdatesPreparing"] = "Downloading and verifying the update…",
+            ["AppUpdatesPrepared"] = "The signed archive has been verified. It has not been applied to the installed application.",
+            ["AppUpdatesApply"] = "Install update and restart",
+            ["AppUpdatesPreparedVersion"] = "Version {0} is ready.",
+            ["AppUpdatesApplyQuestion"] = "Install verified version {0}? RipperWorks must shut down normally and restart.",
+            ["AppUpdatesCheckingInstallation"] = "Checking the installed application and readiness to restart…",
+            ["AppUpdatesBusy"] = "RipperWorks is busy. Wait for downloads, game operations or sign-in to finish, then try again.",
+            ["AppUpdatesRestarting"] = "Closing to install the verified update…",
+            ["AppUpdatesApplied"] = "The update was installed successfully.",
+            ["AppUpdatesRestored"] = "The update was not applied. The previous version was restored.",
+            ["AppUpdatesApplyRefused"] = "Installation did not start. Check access to the application folder or open the official release for a manual update.",
+            ["AppUpdatesSelectionChanged"] = "GitHub no longer confirms this update as the current immutable release. Check for updates again.",
+            ["AppUpdatesTransactionLimit"] = "The retained update transaction limit was reached. Do not remove transactions before inspection.",
+            ["AppUpdatesRecoveryPending"] = "The previous update requires recovery. Keep the application backup.",
+            ["AppUpdatesCanceled"] = "Update download canceled.",
+            ["AppUpdatesUntrusted"] = "Could not verify the update signature, source, or contents.",
+            ["AppUpdatesNoSpace"] = "There is not enough space to prepare the update safely.",
+            ["AppUpdatesManualOnly"] = "This installation can only be updated manually from the official GitHub page.",
+            ["LanguagePackageInstall"] = "Install or update from file…",
+            ["LanguagePackageRemove"] = "Remove selected language package",
+            ["LanguagePackageRemoveConfirm"] = "Remove the language package ‘{0}’?",
+            ["LanguagePackageBuiltInLabel"] = "{0} (built in)",
+            ["LanguagePackageChoice"] = "{0} ({1})",
+            ["LanguagePackageInstalled"] = "Installed {0} package version {1}.",
+            ["LanguagePackageIgnoredStrings"] = " Ignored strings: {0}. English text is used for these strings.",
+            ["LanguagePackageRemoved"] = "Language package removed.",
+            ["LanguagePackageSettingsError"] = "The package was removed, but the language selection could not be saved. English is now active.",
+            ["LanguagePackageInvalidJson"] = "Invalid JSON or UTF-8 encoding.",
+            ["LanguagePackageUpdateBusy"] = "Wait for the application update to finish.",
+            ["OfficialLanguagesHeading"] = "Official language packages",
+            ["OfficialLanguagesCurrentLanguage"] = "Current language: {0}",
+            ["OfficialLanguagesInstalledChoice"] = "{0} ({1}) — v{2}",
+            ["OfficialLanguagesRefresh"] = "Refresh language catalog",
+            ["OfficialLanguagesInstall"] = "Download and install language",
+            ["OfficialLanguagesUpdate"] = "Update selected package",
+            ["OfficialLanguagesCancel"] = "Cancel",
+            ["OfficialLanguagesNotLoaded"] = "Refresh to retrieve the signed catalog. Packages are never downloaded automatically.",
+            ["OfficialLanguagesVerified"] = "Catalog verified at the last check. The entry is checked again before installation.",
+            ["OfficialLanguagesEmpty"] = "The verified official catalog is empty.",
+            ["OfficialLanguagesBusy"] = "Another language package operation is still active.",
+            ["OfficialLanguagesWorking"] = "Verifying the catalog or downloading a package…",
+            ["OfficialLanguagesInstalled"] = "Package installed. Your language selection was not changed.",
+            ["OfficialLanguagesCancelled"] = "Operation cancelled. Refresh the catalog before retrying.",
+            ["OfficialLanguagesKeyUnavailable"] = "This build has no valid catalog key. Installing from a file is still available.",
+            ["OfficialLanguagesOffline"] = "Could not reach GitHub. Language availability was not checked.",
+            ["OfficialLanguagesTimeout"] = "The request timed out. Try again later.",
+            ["OfficialLanguagesRateLimited"] = "GitHub temporarily limited requests. Try again later.",
+            ["OfficialLanguagesUnavailable"] = "The official catalog is unavailable. The language list was not refreshed.",
+            ["OfficialLanguagesUnsafeRoute"] = "The response used a disallowed address or redirect.",
+            ["OfficialLanguagesTooLarge"] = "The response exceeded the size limit.",
+            ["OfficialLanguagesStaleOrigin"] = "GitHub did not confirm a fresh response. Check your system clock and try again later.",
+            ["OfficialLanguagesInvalidCatalog"] = "The official catalog has an invalid format or contents.",
+            ["OfficialLanguagesBadSignature"] = "Could not verify the official catalog signature.",
+            ["OfficialLanguagesReplay"] = "An older or altered catalog was rejected.",
+            ["OfficialLanguagesDowngrade"] = "The catalog tries to replace a previously verified package version.",
+            ["OfficialLanguagesSelectionChanged"] = "The selected package changed or is no longer available. Refresh the catalog.",
+            ["OfficialLanguagesBadPackage"] = "The downloaded file did not match the signed catalog or package format.",
+            ["OfficialLanguagesStorage"] = "Could not safely save the catalog or package. Check access and disk space.",
+            ["OfficialLanguagesConflict"] = "The installed package changed after selection. Nothing was overwritten.",
+            ["OfficialLanguagesEntryTitle"] = "{0} — {1} ({2})",
+            ["OfficialLanguagesEntryInfo"] = "Version {0} · {1} bytes · {2} · {3}",
+            ["OfficialLanguagesCoverage"] = "{0} of {1} catalog keys translated",
+            ["OfficialLanguagesCoverageUnknown"] = "Coverage not reported",
+            ["OfficialLanguagesNotInstalled"] = "Not installed",
+            ["OfficialLanguagesLocalVersion"] = "Local package {0}",
+            ["OfficialLanguagesInstalledVersion"] = "Official package {0}",
+            ["OfficialLanguagesIncompatible"] = "Incompatible with this app version",
+            ["OfficialLanguagesCompatible"] = "Compatible",
+            ["OfficialLanguagesUpdateAvailable"] = "Update available",
+            ["OfficialLanguagesInstallConfirm"] = "Download and install the official package “{0}”, version {1} ({2} bytes)?",
+            ["OfficialLanguagesReplaceLocalConfirm"] = "Replace your local translation with the official package “{0}”, version {1} ({2} bytes)? This will overwrite the installed translation.",
+            ["LanguagePackageInvalidMetadata"] = "The file is missing required fields or has invalid field values.",
+            ["LanguagePackageDuplicateKey"] = "The file contains duplicate keys.",
+            ["LanguagePackageUnsupportedFormat"] = "This language package format version is not supported.",
+            ["LanguagePackageIncompatible"] = "This package is incompatible with the application version or key schema.",
+            ["LanguagePackageBuiltIn"] = "Built-in languages cannot be replaced or removed.",
+            ["LanguagePackageLimits"] = "The file, package catalog, or translation list exceeds a size or count limit.",
+            ["LanguagePackageUnsafePath"] = "Choose an ordinary local file without path redirection.",
+            ["LanguagePackageStorageError"] = "Could not read or change the language package file.",
+            ["LanguagePackageOlderVersion"] = "Choose a newer package version to update this language.",
+            ["DiagnosticsSaveSelectionTrace"] = "Save Library selection trace",
+            ["DiagnosticsInspectAndRecover"] = "Inspect and recover",
+            ["LibraryRecoveryRequired"] = "Recovery required",
+            ["LibraryRecoveryRestoreProven"] = "Restore proven state",
+            ["DownloaderStatusRefreshDetails"] = "checked {0}, found {1}, missing {2}, corrupted {3}",
+            ["DownloaderUpdateCheckDetails"] = "checked {0}, current {1}, updates {2}, manual review {3}, insufficient data {4}, errors {5}, canceled {6}",
+            ["DownloaderFileCurrentMessage"] = "{0}: current version {1} is installed",
+            ["DownloaderFileUpdateMessage"] = "{0}: update available {1} → {2}",
+            ["ByteUnit0"] = "B",
+            ["ByteUnit1"] = "KB",
+            ["ByteUnit2"] = "MB",
+            ["ByteUnit3"] = "GB",
+            ["ByteUnit4"] = "TB",
             ["Help"] = "Help",
             ["Placeholder"] = "This section will be added in a later stage.",
             ["Refresh"] = "Refresh",
@@ -2171,36 +2398,69 @@ public sealed class LocalizationService
             ["NexusBrowserPanelRefreshRequirements"] = "Refresh requirements"
         };
 
-    public LocalizationService(string language)
+    private IReadOnlyList<LanguagePackage> _packages;
+    private LanguagePackage? _activePackage;
+
+    public LocalizationService(string language) : this(language, []) { }
+
+    internal LocalizationService(string language, IReadOnlyList<LanguagePackage> packages)
     {
-        CurrentLanguage = SupportedLanguages.IsSupported(language)
-            ? language
-            : SupportedLanguages.Russian;
+        _packages = Array.AsReadOnly(packages.ToArray());
+        CurrentLanguage = ResolveLanguage(language);
+        _activePackage = FindPackage(CurrentLanguage);
     }
 
     public event EventHandler? LanguageChanged;
+    internal event EventHandler? PackagesChanged;
 
     public string CurrentLanguage { get; private set; }
+    public CultureInfo Culture => CultureInfo.GetCultureInfo(CurrentLanguage);
+    internal static IReadOnlyDictionary<string, string> EnglishKeys => English;
+    internal IReadOnlyList<LanguagePackage> Packages => _packages;
 
     public string Get(string key)
     {
-        var dictionary = CurrentLanguage == SupportedLanguages.English
-            ? English
-            : Russian;
-        return dictionary.TryGetValue(key, out var value) ? value : key;
+        var strings = CurrentLanguage == SupportedLanguages.Russian ? Russian : _activePackage?.Strings;
+        if (strings is not null && strings.TryGetValue(key, out var localized))
+            return localized;
+        return English.TryGetValue(key, out var value) ? value : key;
     }
 
     public string Format(string key, params object[] args) =>
-        string.Format(Get(key), args);
+        string.Format(Culture, Get(key), args);
+
+    internal bool IsAvailable(string id) =>
+        SupportedLanguages.IsBuiltIn(id) || _packages.Any(package => package.LanguageId == id);
+
+    internal string ResolveLanguage(string? language) => SupportedLanguages.Normalize(language) switch
+    {
+        null => SupportedLanguages.Russian,
+        var id when IsAvailable(id) => id,
+        _ => SupportedLanguages.English
+    };
 
     public void SetLanguage(string language)
     {
-        var normalized = SupportedLanguages.IsSupported(language)
-            ? language
-            : SupportedLanguages.Russian;
+        var normalized = ResolveLanguage(language);
         if (CurrentLanguage == normalized)
             return;
         CurrentLanguage = normalized;
+        _activePackage = FindPackage(normalized);
         LanguageChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    internal void ReplacePackages(IEnumerable<LanguagePackage> packages)
+    {
+        var previous = _activePackage;
+        var language = CurrentLanguage;
+        _packages = Array.AsReadOnly(packages.ToArray());
+        CurrentLanguage = ResolveLanguage(language);
+        _activePackage = FindPackage(CurrentLanguage);
+        PackagesChanged?.Invoke(this, EventArgs.Empty);
+        if (language != CurrentLanguage || !ReferenceEquals(previous, _activePackage))
+            LanguageChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private LanguagePackage? FindPackage(string id) =>
+        _packages.FirstOrDefault(package => package.LanguageId == id);
 }

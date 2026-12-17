@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace RipperWorks.Core;
 
 public static class RipperWorksSettingsSchema
@@ -10,8 +13,35 @@ public static class SupportedLanguages
     public const string Russian = "ru-RU";
     public const string English = "en-US";
 
-    public static bool IsSupported(string? value) =>
-        value is Russian or English;
+    private static readonly Regex LanguageId = new(
+        @"\A[A-Za-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly HashSet<string> KnownLanguages = CultureInfo
+        .GetCultures(CultureTypes.NeutralCultures | CultureTypes.SpecificCultures)
+        .Select(culture => culture.Name).Where(name => name.Length > 0)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsBuiltIn(string? value) => value is Russian or English;
+
+    // Syntax and canonical identity only. The session catalog checks availability.
+    public static string? Normalize(string? value)
+    {
+        if (value is null || value.Length is < 2 or > 12 || !LanguageId.IsMatch(value))
+            return null;
+        try
+        {
+            var canonical = CultureInfo.GetCultureInfo(value).Name;
+            // ICU can enumerate zh-Hans-CN without listing the recognized zh-CN ID.
+            // Keep the published package identity distinct from the script-qualified ID.
+            if (value.Equals("zh-CN", StringComparison.OrdinalIgnoreCase))
+                return "zh-CN";
+            return IsBuiltIn(canonical) || KnownLanguages.Contains(canonical) ? canonical : null;
+        }
+        catch (CultureNotFoundException)
+        {
+            return null;
+        }
+    }
 }
 
 public static class SupportedThemes

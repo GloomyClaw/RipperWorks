@@ -1379,19 +1379,17 @@ public sealed class ModDetailsDialogViewModel : ObservableObject, IDisposable
             : $"{value[..10]}…{value[^7..]}";
     }
 
-    internal static string FormatSize(long bytes)
+    internal static string FormatSize(long bytes, LocalizationService localization)
     {
-        string[] units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
         var value = (double)Math.Max(0, bytes);
         var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
+        while (value >= 1024 && unit < 4)
         {
             value /= 1024;
             unit++;
         }
-        return unit == 0
-            ? $"{value:0} {units[unit]}"
-            : $"{value:0.##} {units[unit]}";
+        return value.ToString(unit == 0 ? "0" : "0.##", localization.Culture) +
+            " " + localization.Get($"ByteUnit{unit}");
     }
 
     private string FormatRoot(string? root) =>
@@ -1438,7 +1436,7 @@ public sealed class LibraryArchiveRowViewModel
                 "g",
                 CultureInfo.GetCultureInfo(localization.CurrentLanguage));
         Size = ModDetailsDialogViewModel.FormatSize(
-            archive.Package.FileSize);
+            archive.Package.FileSize, localization);
         var isInstalled = archive.Package.InstallationState ==
             PackageInstallationState.Installed;
         CanInstall =
@@ -2122,7 +2120,7 @@ public sealed class ArchiveContentRowViewModel
         Path = entry.OriginalPath;
         Size = entry.IsDirectory
             ? "—"
-            : ModDetailsDialogViewModel.FormatSize(entry.EntrySize);
+            : ModDetailsDialogViewModel.FormatSize(entry.EntrySize, localization);
         var classification = Classify(entry);
         Type = localization.Get(
             entry.IsDirectory ? "ModCardDirectory" : "ModCardFile");

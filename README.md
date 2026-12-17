@@ -2,7 +2,7 @@
 
 **A free, non-commercial Windows desktop mod manager for Cyberpunk 2077.**
 
-[Download v1.0.5 for Windows x64](https://github.com/GloomyClaw/RipperWorks/releases/download/v1.0.5/RipperWorks-v1.0.5-win-x64.zip) · [All releases](https://github.com/GloomyClaw/RipperWorks/releases) · [Changelog](CHANGELOG.md) · [Русский](#русский)
+[Windows x64 releases](https://github.com/GloomyClaw/RipperWorks/releases) · [Changelog](CHANGELOG.md) · [Русский](#русский)
 
 RipperWorks brings local mod management and Nexus Mods integration together in one desktop application. Manage your archives, inspect installation plans, install or remove mods, and keep track of their versions and dependencies.
 
@@ -14,16 +14,18 @@ RipperWorks brings local mod management and Nexus Mods integration together in o
 - Integrated Nexus Mods browser, shortlist, download queue and NXM link handling.
 - Nexus metadata, update checks, requirements and local reverse dependencies (mods already known to your library or downloads).
 - Game-folder diagnostics, cleanup and backup restoration tools.
-- English and Russian interfaces.
+- Built-in English and Russian, plus eight installable language packs: German, Polish, Simplified Chinese, Spanish, French, Brazilian Portuguese, Japanese and Korean.
 
-## What's new in v1.0.5
+## Application updates and languages in v1.0.6
 
-The application now has its branded icon and a cleaner portable distribution. The root folder contains only `RipperWorks.exe`, `app/` (application files and bundled runtime), and `licenses/`. No separate .NET installation is needed. Application functionality and dependencies are unchanged from v1.0.4.
+The Full + Online GitHub distribution checks for compatible stable application releases at the fixed official GitHub origin. Before staging, it verifies the signed manifest and checks the ZIP and file inventory against it. Download and preparation do not install the update. Installation requires separate consent, waits for RipperWorks to close, and restarts it from the same path. An interrupted replacement is examined on the next launch so the verified transaction can be recovered or, when safe, rolled back. Application data, mod files and installed language packs are outside the replacement.
+
+Under **Settings**, import a language-pack JSON file manually or refresh the separately signed official catalog and choose a package. The app verifies the catalog and package contents before installing an official package. Choose the active language separately; supported screens update without a restart, and missing translations fall back to English. The catalog is published independently of app releases. Distribution of both online features through Nexus Mods is subject to Nexus review; approval is not in hand.
 
 ## Download and setup
 
 1. Download the [latest Windows x64 ZIP](https://github.com/GloomyClaw/RipperWorks/releases/latest) from Releases. Choose the compiled application ZIP, not the Source code archive.
-2. Extract the entire archive into a folder of your choice. Keep the `app/` and `licenses/` folders alongside the root `RipperWorks.exe`. Do not move the executable on its own.
+2. Extract the entire archive into a folder of your choice. Keep its files together.
 3. Run `RipperWorks.exe` as a regular Windows user, without elevation.
 4. In Settings, specify your Cyberpunk 2077 game folder and mod library folder, then save the settings.
 5. For Nexus integration, sign in to Nexus Mods in the application and complete authorization in your system browser.
@@ -49,29 +51,25 @@ RipperWorks is an independent third-party application, not an official Nexus Mod
 
 ### Upgrading from an earlier version
 
+Install v1.0.6 manually using the steps below. The published v1.0.5 does not have an application updater and cannot install the first updater-capable version itself.
+
 Close RipperWorks, back up your application data and mod files, then extract the new ZIP into a separate folder. By default, application data is stored in `%LOCALAPPDATA%\RipperWorks`, independently of the executable folder. Preserve your existing data, mod library and download folders. Start the new executable, verify the paths in Settings, and sign in to Nexus again if required. Register the NXM handler again if it still points at the old executable.
 
 Migration from v1.0.3 was verified on a representative synthetic profile. Keep backups; downgrade compatibility is not guaranteed.
 
-Versions v1.0.1–v1.0.3 remain available as historical source tags and are no longer supported. Use the current stable release, v1.0.5. The v1.0.4 binary release remains available in the release history.
+Versions v1.0.1–v1.0.3 remain available as historical source tags and are no longer supported.
 
 ## Building from source
 
-The public repository contains the six application projects. Internal tests and development tooling are not included.
+The public sources include the application, the Full-profile UpdateHost, the portable build scripts and the public verification keys. Internal tests and development tooling are not included. Install the .NET SDK **10.0.405**, as pinned in `global.json`, and PowerShell 7 on Windows x64.
 
-Install the .NET SDK **10.0.405**, as pinned in `global.json`, on Windows and run:
-
-```powershell
-dotnet build .\RipperWorks.sln -c Release
-```
-
-To create the portable Windows x64 release ZIP, run the included packaging script on Windows x64 with PowerShell 7 or later (the output directory must not already exist):
+To reproduce the unsigned Full + Online program tree from the v1.0.6 source checkout, use an unused output path:
 
 ```powershell
-pwsh -File .\build\Publish-WinX64.ps1
+.\build\Publish-WinX64.ps1 -OutputDirectory 'C:\RW-v106-build' -UpdateProfile Full -UpdatePublicKey .\keys\application-update.spki.der -LanguageProfile Online -LanguagePublicKey .\keys\language-catalog.spki.der
 ```
 
-See [Publish-WinX64.ps1](build/Publish-WinX64.ps1) for the output directory option. The script creates the ZIP and SHA256SUMS.txt under `artifacts/win-x64` by default.
+The output includes `layout-to-sign.json`, not a signed release ZIP. Verify the public pins against `keys/SHA256SUMS.txt` and the approved release fingerprints. Official signing and release publication are separate from building from source. Keep `RipperWorks.exe`, `app/` and `licenses/` together.
 
 ## Feedback and licensing
 
@@ -85,7 +83,7 @@ RipperWorks is free to use. No open-source license has been granted at this time
 
 **RipperWorks — бесплатный некоммерческий менеджер модов для Cyberpunk 2077 под Windows.**
 
-[Скачать v1.0.5 для Windows x64](https://github.com/GloomyClaw/RipperWorks/releases/download/v1.0.5/RipperWorks-v1.0.5-win-x64.zip) · [Все релизы](https://github.com/GloomyClaw/RipperWorks/releases) · [История изменений](CHANGELOG.md#русский)
+[Релизы для Windows x64](https://github.com/GloomyClaw/RipperWorks/releases) · [История изменений](CHANGELOG.md#русский)
 
 RipperWorks объединяет управление локальной библиотекой модов и интеграцию с Nexus Mods. В приложении можно организовывать архивы, анализировать содержимое, проверять план установки, устанавливать и удалять моды, отслеживать версии и зависимости.
 
@@ -97,16 +95,18 @@ RipperWorks объединяет управление локальной биб�
 - Встроенный браузер Nexus Mods, подборка, очередь загрузок и обработка NXM-ссылок.
 - Метаданные Nexus, проверка обновлений, требования и локальные обратные зависимости — среди модов, известных библиотеке или загрузкам.
 - Диагностика папки игры, очистка и восстановление резервных копий.
-- Русский и английский интерфейсы.
+- Встроенные русский и английский и восемь устанавливаемых языков: немецкий, польский, упрощённый китайский, испанский, французский, бразильский португальский, японский и корейский.
 
-### Что нового в v1.0.5
+### Обновления приложения и языки в v1.0.6
 
-Добавлена фирменная иконка и упорядочена структура портативной поставки. В корне находятся только `RipperWorks.exe`, `app/` (файлы приложения и встроенная среда выполнения) и `licenses/`. Отдельная установка .NET не нужна. Функциональность и зависимости не изменились относительно v1.0.4.
+Сборка Full + Online для GitHub проверяет совместимые стабильные выпуски приложения по фиксированному официальному адресу GitHub. Перед подготовкой обновления проверяются подпись манифеста, ZIP и список файлов. Подготовка не устанавливает обновление: установка требует отдельного согласия, ждёт закрытия RipperWorks и запускает приложение по прежнему пути. После прерывания программа проверяет состояние операции, чтобы продолжить восстановление или, если это безопасно, выполнить откат. Данные приложения, моды и установленные языковые пакеты не заменяются.
+
+В настройках можно импортировать языковой пакет из JSON вручную или запросить отдельно подписанный официальный каталог и выбрать пакет из него. Приложение проверяет каталог и содержимое пакета перед установкой. Активный язык выбирается отдельно: поддерживаемые экраны обновляются без перезапуска, отсутствующие строки берутся из английского словаря. Каталог публикуется независимо от выпусков приложения. Распространение обеих онлайн-функций через Nexus Mods требует проверки площадки; согласование пока не получено.
 
 ### Установка
 
 1. Скачайте готовый ZIP для Windows x64 со [страницы релизов](https://github.com/GloomyClaw/RipperWorks/releases/latest), а не архив Source code.
-2. Полностью распакуйте архив в отдельную папку. Сохраняйте каталоги `app/` и `licenses/` рядом с корневым `RipperWorks.exe`. Не переносите EXE отдельно от остальных файлов.
+2. Полностью распакуйте архив в отдельную папку.
 3. Запустите `RipperWorks.exe` без прав администратора.
 4. В настройках укажите папку Cyberpunk 2077 и папку библиотеки модов, затем сохраните настройки.
 5. Для интеграции с Nexus Mods выполните вход в приложении и завершите авторизацию в системном браузере.
@@ -132,27 +132,23 @@ RipperWorks — независимое стороннее приложение, 
 
 ### Обновление предыдущей версии
 
+Установите v1.0.6 вручную по инструкции ниже. В опубликованной v1.0.5 нет обновлятора приложения, поэтому она не может сама установить первый выпуск с этой функцией.
+
 Закройте приложение, сделайте резервную копию его данных и файлов модов, затем распакуйте новую версию в отдельную папку. По умолчанию данные приложения находятся в `%LOCALAPPDATA%\RipperWorks`, отдельно от исполняемого файла. Сохраните существующие данные, библиотеку и папку загрузок. После запуска проверьте пути в настройках, при необходимости авторизуйтесь в Nexus и повторно зарегистрируйте обработчик NXM, если он указывает на старую версию.
 
 Миграция с v1.0.3 проверена на репрезентативном синтетическом профиле. Сохраняйте резервные копии: обратная совместимость при откате не гарантируется.
 
-Версии v1.0.1–v1.0.3 сохранены как исторические теги исходников и больше не поддерживаются. Для использования рекомендуется актуальная стабильная версия v1.0.5. Бинарный релиз v1.0.4 сохранён в истории релизов.
+Версии v1.0.1–v1.0.3 сохранены как исторические теги исходников и больше не поддерживаются.
 
 ### Сборка исходников
 
-Для сборки под Windows требуется .NET SDK **10.0.405** (см. `global.json`).
+Публичные исходники содержат приложение, UpdateHost для Full, сценарии переносимой сборки и открытые ключи проверки. Внутренние тесты и инструменты разработки не входят в публичный экспорт. Для сборки под Windows x64 нужны .NET SDK **10.0.405** (см. `global.json`) и PowerShell 7. Выполните в исходниках v1.0.6, указав ещё не существующий каталог:
 
 ```powershell
-dotnet build .\RipperWorks.sln -c Release
+.\build\Publish-WinX64.ps1 -OutputDirectory 'C:\RW-v106-build' -UpdateProfile Full -UpdatePublicKey .\keys\application-update.spki.der -LanguageProfile Online -LanguagePublicKey .\keys\language-catalog.spki.der
 ```
 
-Для формирования портативного релизного ZIP используйте Windows x64 и PowerShell 7 или новее (выходная папка не должна существовать):
-
-```powershell
-pwsh -File .\build\Publish-WinX64.ps1
-```
-
-Сценарий [Publish-WinX64.ps1](build/Publish-WinX64.ps1) по умолчанию создаёт ZIP и SHA256SUMS.txt в `artifacts/win-x64`.
+Этот шаг создаёт дерево программы и `layout-to-sign.json`, но не подписанный релизный ZIP. Сверьте открытые ключи с `keys/SHA256SUMS.txt` и утверждёнными отпечатками релиза. Официальное подписание и публикация — отдельные действия. Не разделяйте `RipperWorks.exe`, `app/` и `licenses/`.
 
 ### Обратная связь и лицензия
 

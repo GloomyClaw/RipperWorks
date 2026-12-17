@@ -34,6 +34,7 @@ public sealed class GameOperationsModuleHost :
     }
 
     public string Name => "Game Operations";
+    internal UpdateWorkGate? UpdateAdmission { get; init; }
     public GameProfileRecord? CurrentGameProfile { get; private set; }
     public bool RecoveryRequired { get; private set; }
 
@@ -100,6 +101,7 @@ public sealed class GameOperationsModuleHost :
         GameProfileValidationResult validation,
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         EnsureStarted();
         CurrentGameProfile = await _repository.SaveGameProfileAsync(
             validation,
@@ -107,12 +109,13 @@ public sealed class GameOperationsModuleHost :
         return CurrentGameProfile;
     }
 
-    public Task<GameLaunchResult> LaunchGameAsync(
+    public async Task<GameLaunchResult> LaunchGameAsync(
         GameProfileRecord? profile,
         CancellationToken cancellationToken = default)
     {
+        using var admission = UpdateAdmission?.Acquire();
         EnsureStarted();
-        return _launcher.LaunchAsync(profile, cancellationToken);
+        return await _launcher.LaunchAsync(profile, cancellationToken).ConfigureAwait(false);
     }
 
     public bool CanLaunchGame(GameProfileRecord? profile) =>

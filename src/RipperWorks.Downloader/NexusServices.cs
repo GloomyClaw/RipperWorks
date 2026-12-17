@@ -20,6 +20,7 @@ public sealed class NexusDownloadCoordinator(
     : INexusEntryDownloadCoordinator
 {
     private readonly SemaphoreSlim _admission = new(1, 1);
+    public UpdateWorkGate? UpdateAdmission { private get; init; }
     internal NexusApiClient? DisplayApi => nexus as NexusApiClient;
     internal NexusFreeDownloadTrace? FreeDownloadTrace { get; init; }
 
@@ -108,6 +109,7 @@ public sealed class NexusDownloadCoordinator(
         string sourceUrl,
         CancellationToken cancellationToken = default)
     {
+        using var updateAdmission = UpdateAdmission?.Acquire();
         // Serialize exact-row reuse with concurrent NXM admission.
         await _admission.WaitAsync(cancellationToken);
         try { return await AddResolvedCoreAsync(metadata, file, cancellationToken); }
@@ -138,6 +140,7 @@ public sealed class NexusDownloadCoordinator(
         string value,
         CancellationToken cancellationToken = default)
     {
+        using var updateAdmission = UpdateAdmission?.Acquire();
         var link = RequireNxm(value);
         await _admission.WaitAsync(cancellationToken);
         try
@@ -166,6 +169,7 @@ public sealed class NexusDownloadCoordinator(
         string value,
         CancellationToken cancellationToken = default)
     {
+        using var updateAdmission = UpdateAdmission?.Acquire();
         FreeDownloadTrace?.Record(NexusFreeDownloadStage.PlannedActivationReceived);
         NxmLink link;
         try

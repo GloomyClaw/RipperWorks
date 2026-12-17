@@ -18,6 +18,10 @@ public static class ApplicationComposition
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(logger);
+        UpdateWorkGate? updateAdmission = null;
+#if RW_UPDATES_FULL
+        updateAdmission = new();
+#endif
 
         var organizerRepository = new OrganizerRepository(
             Path.Combine(paths.DatabaseDirectory, "organizer.db"),
@@ -47,11 +51,12 @@ public static class ApplicationComposition
                 organizerRepository,
                 startupDataHygiene,
                 gameProfiles,
-                new GameLauncherService(processAdapter, paths.LogsDirectory, diagnosticCapture, diagnosticParser));
+                new GameLauncherService(processAdapter, paths.LogsDirectory, diagnosticCapture, diagnosticParser))
+            { UpdateAdmission = updateAdmission };
         var managedStateProvider = new OrganizerGameMaintenanceManagedStateProvider(organizerRepository);
         var gameMaintenance = new RipperWorks.GameMaintenance.GameMaintenanceService(
             processAdapter,
-            managedStateProvider);
+            managedStateProvider) { UpdateAdmission = updateAdmission };
         var nexusSession = new NexusOAuthSession(
             new NexusOAuthEndpoint(NexusOAuthEndpoint.CreateClient(), NexusClientIdentity.ApplyHeaders,
                 TimeSpan.FromSeconds(15)),
@@ -59,7 +64,7 @@ public static class ApplicationComposition
         ISettingsModuleBoundary settings =
             new SettingsModuleHost(paths, gameOperations, logger, gameMaintenance, managedStateProvider)
             {
-                NexusSession = nexusSession
+                NexusSession = nexusSession, UpdateAdmission = updateAdmission
             };
         IDownloadsModuleBoundary? downloadsRef = null;
         INexusRequirementModuleBoundary nexusRequirements =
@@ -77,7 +82,7 @@ public static class ApplicationComposition
                 downloaderRepository,
                 gameProfiles,
                 logger,
-                nexusRequirements);
+                nexusRequirements) { UpdateAdmission = updateAdmission };
         IDownloadsModuleBoundary downloads =
             new DownloadsModuleHost(
                 paths,
@@ -86,7 +91,7 @@ public static class ApplicationComposition
                 organizerRepository,
                 downloaderRepository,
                 logger,
-                nexusRequirements);
+                nexusRequirements) { UpdateAdmission = updateAdmission };
         downloadsRef = downloads;
         IApplicationModule[] modules =
         [
@@ -111,6 +116,6 @@ public static class ApplicationComposition
             localStateService: localStateService,
             nexusRequirements: nexusRequirements,
             nexusSession: nexusSession,
-            preparePrimary: paths.EnsureCreated);
+            preparePrimary: paths.EnsureCreated) { UpdateAdmission = updateAdmission };
     }
 }

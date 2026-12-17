@@ -43,6 +43,7 @@ public sealed partial class UnifiedModMutationCoordinator
         }
         if (TestOnlyBeforeExecutionGateWait is not null)
             await TestOnlyBeforeExecutionGateWait("Install");
+        using var admission = UpdateAdmission?.Acquire();
         await _executionGate.WaitAsync(cancellationToken);
         try
         {
@@ -143,6 +144,7 @@ public sealed partial class UnifiedModMutationCoordinator
         {
             return RemoveFailure("PreflightRequired");
         }
+        using var admission = UpdateAdmission?.Acquire();
         await _executionGate.WaitAsync(cancellationToken);
         try
         {
@@ -281,6 +283,7 @@ public sealed partial class UnifiedModMutationCoordinator
                 ErrorCode = "ArchiveSwitchCoordinatorRequired"
             };
         }
+        using var admission = UpdateAdmission?.Acquire();
         await _executionGate.WaitAsync(cancellationToken);
         try
         {

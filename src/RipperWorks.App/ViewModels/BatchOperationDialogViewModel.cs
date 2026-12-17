@@ -235,7 +235,13 @@ public sealed class BatchOperationDialogViewModel : ObservableObject
             new BatchResultRowViewModel(
                 item.DisplayName,
                 _localization.Get($"BatchState{item.State}"),
-                item.Reason ?? string.Empty)).ToArray();
+                item.Reason ?? string.Empty,
+                item.State switch
+                {
+                    BatchItemState.AnalysisError or BatchItemState.Failed => "Error",
+                    BatchItemState.Completed => "Success",
+                    _ => "Neutral"
+                })).ToArray();
         OnPropertyChanged(nameof(ResultRows));
         OnPropertyChanged(nameof(ResultSummary));
     }
@@ -329,23 +335,4 @@ public sealed record BatchResultRowViewModel(
     string Name,
     string State,
     string Reason,
-    string Tone)
-{
-    public BatchResultRowViewModel(
-        string name,
-        string state,
-        string reason)
-        : this(
-            name,
-            state,
-            reason,
-            state.Contains("ошиб", StringComparison.OrdinalIgnoreCase) ||
-            state.Contains("error", StringComparison.OrdinalIgnoreCase)
-                ? "Error"
-                : state.Contains("заверш", StringComparison.OrdinalIgnoreCase) ||
-                  state.Contains("completed", StringComparison.OrdinalIgnoreCase)
-                    ? "Success"
-                    : "Neutral")
-    {
-    }
-}
+    string Tone);
